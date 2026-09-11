@@ -16,6 +16,10 @@ namespace states.Services.LeadService;
 
 public class LeadProgressionService : ILeadProgressionService
 {
+    // Максимум авто-переходов в одной синхронной цепочке (ноды без action-задач) —
+    // предохранитель от закольцованных Pass/Condition-граней, см. TransitionToNextNode.
+    private const int MaxAutoTransitionChain = 25;
+
     private readonly ILeadStateRepository leadStateRepository;
     private readonly IActionTaskRepository actionTaskRepository;
     private readonly IPushTaskRepository pushTaskRepository;
@@ -214,8 +218,8 @@ public class LeadProgressionService : ILeadProgressionService
                     }
                     else
                     {
-                        var hasPassOrSplit = isRevisit && flow is not null &&
-                            flow.Edges.Any(e => e.Source == node.Id && e is PassEdge or SplitEdge);
+                        var hasTransitionEdges = isRevisit && flow is not null &&
+                            flow.Edges.Any(e => e.Source == node.Id && e is PassEdge or SplitEdge or ConditionEdge);
 
                         tasks.Add(new AiReplyActionTaskDocument
                         {
@@ -235,7 +239,7 @@ public class LeadProgressionService : ILeadProgressionService
                             ChatId = leadState.ChatId,
                             ScheduledAt = now + TimeSpan.FromSeconds(funnel.ReplyDelay),
 
-                            TransitionAfterReply = hasPassOrSplit
+                            TransitionAfterReply = hasTransitionEdges
                         });
                     }
                 }
@@ -606,8 +610,27 @@ public class LeadProgressionService : ILeadProgressionService
             await TransitionToNextNode(leadState.Id, ct);
         }
     }
-    public async Task TransitionToNextNode(Guid leadStateId, CancellationToken ct)
+    public Task TransitionToNextNode(Guid leadStateId, CancellationToken ct)
+        => TransitionToNextNode(leadStateId, chainDepth: 0, ct);
+
+    // chainDepth — глубина синхронной цепочки авто-переходов (ExecuteTransition ноды без
+    // action-задач сразу зовёт TransitionToNextNode следующей). Публичные входы начинают с 0.
+    private async Task TransitionToNextNode(Guid leadStateId, int chainDepth, CancellationToken ct)
     {
+        // Предохранитель от цикла нод без action-задач (Pass/Condition-грани, заведённые
+        // «назад»): такая цепочка раскручивается синхронной рекурсией и без лимита не
+        // завершилась бы никогда. Condition-грани делают петлю детерминированной, поэтому
+        // лимит обязателен. Лид уходит в Manual — это аномалия конфигурации воронки.
+        if (chainDepth >= MaxAutoTransitionChain)
+        {
+            logger.LogError(
+                "Lead {LeadStateId} exceeded {Limit} chained auto-transitions (possible loop of nodes without actions), moving to Manual",
+                leadStateId, MaxAutoTransitionChain);
+
+            await leadStateRepository.UpdateLeadStateStatus(leadStateId, LeadFunnelStatus.Manual, ct);
+            return;
+        }
+
         var leadState = await leadStateRepository.GetLeadState(leadStateId, ct);
 
         if (leadState.FunnelId == null)
@@ -631,7 +654,7 @@ public class LeadProgressionService : ILeadProgressionService
             leadState.FlowId = targetFlow.Id;
 
             await ExecuteTransition(leadStateId, leadState, funnel, targetFlow,
-                new PassEdge(Id: Guid.Empty, Source: currentNode.Id, Target: targetNode.Id), ct);
+                new PassEdge(Id: Guid.Empty, Source: currentNode.Id, Target: targetNode.Id), chainDepth, ct);
             return;
         }
 
@@ -650,15 +673,30 @@ public class LeadProgressionService : ILeadProgressionService
             return;
         }
 
-        var selectedEdge = await edgeRouter.SelectEdge(leadStateId, outgoingEdges, ct);
+        var selectedEdge = await edgeRouter.SelectEdge(leadState, outgoingEdges, ct);
         if (selectedEdge is null)
         {
+            // Ни одна condition-грань не совпала, а else-ветки (Pass/Split) у ноды нет —
+            // лид осознанно остаётся на ноде. Waiting, а не Nothing: иначе он навсегда
+            // «в процессе» в глазах операторов. Дальше его сдвинет внешнее событие:
+            // входящее сообщение (ClaimWaitingLeadByChatId → повторная проверка условий),
+            // постбэк-автодействие или оператор.
+            if (outgoingEdges.Any(e => e is ConditionEdge))
+            {
+                logger.LogInformation(
+                    "No condition edge matched for lead {LeadStateId} at node {NodeId}, lead stays on node",
+                    leadStateId, leadState.NodeId);
+
+                await leadStateRepository.UpdateLeadStateStatus(leadStateId, LeadFunnelStatus.Waiting, ct);
+                return;
+            }
+
             logger.LogWarning("No edge selected for lead {LeadStateId} at node {NodeId}",
                 leadStateId, leadState.NodeId);
             return;
         }
 
-        await ExecuteTransition(leadStateId, leadState, funnel, flow, selectedEdge, ct);
+        await ExecuteTransition(leadStateId, leadState, funnel, flow, selectedEdge, chainDepth, ct);
     }
 
     public async Task ExecuteTransitionByEdge(Guid leadStateId, Guid edgeId, CancellationToken ct)
@@ -677,7 +715,7 @@ public class LeadProgressionService : ILeadProgressionService
         var edge = flow.Edges.FirstOrDefault(e => e.Id == edgeId)
             ?? throw new InvalidOperationException($"Edge '{edgeId}' not found in flow.");
 
-        await ExecuteTransition(leadStateId, leadState, funnel, flow, edge, ct);
+        await ExecuteTransition(leadStateId, leadState, funnel, flow, edge, chainDepth: 0, ct);
     }
 
     private async Task ExecuteTransition(
@@ -686,6 +724,7 @@ public class LeadProgressionService : ILeadProgressionService
         Funnel funnel,
         Flow flow,
         Edge selectedEdge,
+        int chainDepth,
         CancellationToken ct)
     {
         var targetNode = flow.Nodes.FirstOrDefault(n => n.Id == selectedEdge.Target);
@@ -748,7 +787,7 @@ public class LeadProgressionService : ILeadProgressionService
             leadStateId, targetNode.Id, selectedEdge.Id);
 
         if (!isAiReply && actionTasks.Count == 0 && nodeStatus != LeadFunnelStatus.Waiting)
-            await TransitionToNextNode(leadStateId, ct);
+            await TransitionToNextNode(leadStateId, chainDepth + 1, ct);
     }
 
     public async Task SetLeadFunnelPosition(
@@ -1079,10 +1118,11 @@ public class LeadProgressionService : ILeadProgressionService
                     return;
                 }
 
-                // Нет ни одного исходящего AiRouter-edge. Если есть обычный Pass/Split — отвечаем и
-                // переходим дальше по флоу; если исходящих edges нет вообще — это терминальная
-                // AI-нода, лид остаётся на ней и продолжает общаться с ИИ (не Finished).
-                var hasPassOrSplit = flow.Edges.Any(e => e.Source == leadState.NodeId && e is PassEdge or SplitEdge);
+                // Нет ни одного исходящего AiRouter-edge. Если есть обычный Pass/Split/Condition —
+                // отвечаем и переходим дальше по флоу; если исходящих edges нет вообще — это
+                // терминальная AI-нода, лид остаётся на ней и продолжает общаться с ИИ (не Finished).
+                var hasTransitionEdges = flow.Edges.Any(e =>
+                    e.Source == leadState.NodeId && e is PassEdge or SplitEdge or ConditionEdge);
 
                 var replyTask = new AiReplyActionTaskDocument
                 {
@@ -1100,7 +1140,7 @@ public class LeadProgressionService : ILeadProgressionService
                     ScheduledAt = DateTime.UtcNow + TimeSpan.FromSeconds(funnel!.ReadDelay + funnel.ReplyDelay),
                     CreatedAt = DateTime.UtcNow,
                     Order = 0,
-                    TransitionAfterReply = hasPassOrSplit,
+                    TransitionAfterReply = hasTransitionEdges,
                     ReplyOnlyIfLastIncoming = true
                 };
 

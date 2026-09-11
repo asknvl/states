@@ -184,6 +184,7 @@ namespace states.Controllers
         [SwaggerOperation(Summary = "Adds a flow to a funnel")]
         [SwaggerRequestExample(typeof(Flow), typeof(FlowExample))]
         [ProducesResponseType(typeof(Flow), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<IActionResult> AddFlow([FromRoute] Guid funnelId, [FromBody] Flow flow, CancellationToken ct)
@@ -197,6 +198,7 @@ namespace states.Controllers
         [SwaggerOperation(Summary = "Updates a flow in a funnel")]
         [SwaggerRequestExample(typeof(Flow), typeof(FlowExample))]
         [ProducesResponseType(typeof(Flow), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<IActionResult> UpdateFlow([FromRoute] Guid funnelId, [FromRoute] Guid flowId, [FromBody] Flow flow, CancellationToken ct)

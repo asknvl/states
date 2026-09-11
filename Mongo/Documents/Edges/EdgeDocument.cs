@@ -4,7 +4,7 @@ using states.Services.FunnelService.Application;
 namespace states.Mongo.Documents.Edges
 {
     [BsonDiscriminator("edge")]
-    [BsonKnownTypes(typeof(PassEdgeDocument), typeof(SplitEdgeDocument), typeof(AiRouterEdgeDocument))]
+    [BsonKnownTypes(typeof(PassEdgeDocument), typeof(SplitEdgeDocument), typeof(AiRouterEdgeDocument), typeof(ConditionEdgeDocument))]
     public abstract record EdgeDocument
     {
         [BsonElement("id")]

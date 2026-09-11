@@ -1,22 +1,32 @@
 using states.Dtos.Edges;
+using states.Mongo.Documents;
 
 namespace states.Services.LeadService.Routing;
 
-public class EdgeRouter : IEdgeRouter
+public class EdgeRouter(ILogger<EdgeRouter> logger) : IEdgeRouter
 {
     private static readonly Random random = new();
 
-    public async Task<Edge?> SelectEdge(Guid leadStateId, IReadOnlyList<Edge> edges, CancellationToken ct)
+    // Порядок выбора: сначала condition-грани по возрастанию Order (тай-брейк по Id),
+    // первая совпавшая побеждает. Если ни одна не совпала, else-веткой работают обычные
+    // грани той же ноды: Split (взвешенный ролл), затем Pass. AiRouter-грани сюда не
+    // входят — их выбирает ИИ в ActionExecutor. null — лид не проходит никуда.
+    public Task<Edge?> SelectEdge(FunnelLeadState leadState, IReadOnlyList<Edge> edges, CancellationToken ct)
     {
         if (edges.Count == 0)
-            return null;
+            return Task.FromResult<Edge?>(null);
 
-        return edges[0] switch
+        // Один момент времени на весь выбор — все условия ноды видят одно и то же «сейчас».
+        var nowUtc = DateTime.UtcNow;
+
+        foreach (var edge in edges.OfType<ConditionEdge>().OrderBy(e => e.Order).ThenBy(e => e.Id))
         {
-            PassEdge => edges[0],
-            SplitEdge => SelectSplit(edges),            
-            _ => null
-        };
+            if (ConditionEvaluator.Matches(edge.Condition, leadState, nowUtc, logger))
+                return Task.FromResult<Edge?>(edge);
+        }
+
+        var fallback = SelectSplit(edges) ?? (Edge?)edges.OfType<PassEdge>().FirstOrDefault();
+        return Task.FromResult(fallback);
     }
 
     private static Edge? SelectSplit(IReadOnlyList<Edge> edges)

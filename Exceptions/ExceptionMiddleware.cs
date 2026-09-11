@@ -1,0 +1,90 @@
+using Microsoft.AspNetCore.Mvc;
+using static states.Exceptions.Funnels.FunnelExceptions;
+
+namespace states.Exceptions
+{
+    public class ExceptionMiddleware
+    {
+        private readonly RequestDelegate next;
+        private readonly ILogger<ExceptionMiddleware> logger;
+
+        public ExceptionMiddleware(RequestDelegate next, ILogger<ExceptionMiddleware> logger)
+        {
+            this.next = next;
+            this.logger = logger;
+        }
+
+        public async Task Invoke(HttpContext context)
+        {
+            try
+            {
+                await next(context);
+            }
+            catch (OperationCanceledException)
+            {
+                // Клиент закрыл соединение — это НЕ ошибка сервера
+                return;
+            }
+            catch (Exception ex)
+            {
+                // Ошибки клиента (валидация, не найдено) — ожидаемые отказы, не сбои сервиса.
+                logger.Log(LogLevelFor(ex), ex, "Unhandled exception");
+
+                if (context.Response.HasStarted)
+                {
+                    logger.LogWarning("Response already started, cannot write problem details");
+                    return;
+                }
+
+                var problem = ToProblemDetails(ex, context);
+
+                context.Response.Clear();
+                context.Response.StatusCode = problem.Status ?? 500;
+                context.Response.ContentType = "application/problem+json";
+
+                await context.Response.WriteAsJsonAsync(problem);
+            }
+        }
+
+        private static LogLevel LogLevelFor(Exception ex) => ex switch
+        {
+            DomainException => LogLevel.Warning,
+            KeyNotFoundException => LogLevel.Warning,
+            _ => LogLevel.Error
+        };
+
+        private static ProblemDetails ToProblemDetails(Exception ex, HttpContext ctx)
+        {
+            return ex switch
+            {
+                FlowValidationException fv => new ProblemDetails
+                {
+                    Type = "https://httpstatuses.com/400",
+                    Title = "Bad Request",
+                    Status = 400,
+                    Detail = fv.Message,
+                    Instance = ctx.Request.Path
+                },
+
+                // Апп-сервисы states кидают его для отсутствующих воронок/флоу/лидов.
+                KeyNotFoundException kn => new ProblemDetails
+                {
+                    Type = "https://httpstatuses.com/404",
+                    Title = "Not Found",
+                    Status = 404,
+                    Detail = kn.Message,
+                    Instance = ctx.Request.Path
+                },
+
+                _ => new ProblemDetails
+                {
+                    Type = "https://httpstatuses.com/500",
+                    Title = "Internal Server Error",
+                    Status = 500,
+                    Detail = "Unexpected error",
+                    Instance = ctx.Request.Path
+                }
+            };
+        }
+    }
+}

@@ -14,6 +14,7 @@ namespace states.Services.FunnelService.Application
         private readonly ITenantTagsRepository tenantTagsRepository;
         private readonly FunnelTagResolver tagResolver;
         private readonly IConfiguration configuration;
+        private readonly ILogger<FunnelApplicationService> logger;
 
         public FunnelApplicationService(
             IFunnelsRepository repository,
@@ -21,7 +22,8 @@ namespace states.Services.FunnelService.Application
             IFoldersRepository foldersRepository,
             ITenantTagsRepository tenantTagsRepository,
             FunnelTagResolver tagResolver,
-            IConfiguration configuration)
+            IConfiguration configuration,
+            ILogger<FunnelApplicationService> logger)
         {
             this.funnelsRepository = repository;
             this.runtimeSupervisor = runtimeSupervisor;
@@ -29,6 +31,7 @@ namespace states.Services.FunnelService.Application
             this.tenantTagsRepository = tenantTagsRepository;
             this.tagResolver = tagResolver;
             this.configuration = configuration;
+            this.logger = logger;
         }
 
         #region funnels
@@ -260,6 +263,9 @@ namespace states.Services.FunnelService.Application
         }
         public async Task<Flow> AddFlow(Guid funnelId, Flow flow, CancellationToken ct)
         {
+            RemoveOpenEdges(funnelId, flow);
+            ConditionValidator.Validate(flow);
+
             var document = flow.ToDocument();
             await funnelsRepository.AddFlow(funnelId, document, ct);
             await RefreshCache(funnelId);
@@ -268,6 +274,9 @@ namespace states.Services.FunnelService.Application
 
         public async Task<Flow> UpdateFlow(Guid funnelId, Flow flow, CancellationToken ct)
         {
+            RemoveOpenEdges(funnelId, flow);
+            ConditionValidator.Validate(flow);
+
             var document = flow.ToDocument();
             await funnelsRepository.UpdateFlow(funnelId, document, ct);
             await RefreshCache(funnelId);
@@ -287,6 +296,29 @@ namespace states.Services.FunnelService.Application
             return flow.Nodes.Select(n => new NodeShortDto(n.Id, n.Data.Label)).ToList();
         }
         #endregion
+
+        // Повисшие грани (source/target указывает на несуществующую ноду) вычищаем при
+        // сохранении: редактор их не отрисовывает и удалить через UI не даёт, но исправно
+        // шлёт обратно с каждым сейвом, а рантайм по такой грани честно переходит и роняет
+        // лида в Manual с «Target node not found» (инцидент 2026-09-11 — Split на удалённую
+        // ноду). Чистим до валидации условий: невидимая пользователю condition-грань не
+        // должна блокировать сохранение флоу.
+        private void RemoveOpenEdges(Guid funnelId, Flow flow)
+        {
+            var nodeIds = flow.Nodes.Select(n => n.Id).ToHashSet();
+
+            var openEdges = flow.Edges
+                .Where(e => !nodeIds.Contains(e.Source) || !nodeIds.Contains(e.Target))
+                .ToList();
+
+            foreach (var edge in openEdges)
+            {
+                flow.Edges.Remove(edge);
+                logger.LogWarning(
+                    "Removed open {EdgeType} edge {EdgeId} ({Source} -> {Target}) from flow '{FlowId}' of funnel '{FunnelId}' on save",
+                    edge.GetType().Name, edge.Id, edge.Source, edge.Target, flow.Id, funnelId);
+            }
+        }
 
         private async Task RefreshCache(Guid funnelId)
         {

@@ -4,6 +4,7 @@
     {
         Pass,
         Split,
-        AiRouter
+        AiRouter,
+        Condition
     }
 }

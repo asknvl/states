@@ -1,12 +1,15 @@
 ﻿using states.Dtos.Actions;
 using states.Dtos.Edges;
+using states.Dtos.Edges.Conditions;
 using states.Dtos.Funnels;
 using states.Dtos.Nodes;
 using states.Mongo.Documents;
 using states.Mongo.Documents.Actions;
 using states.Mongo.Documents.Edges;
+using states.Mongo.Documents.Edges.Conditions;
 using states.Mongo.Documents.Nodes;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Reflection.Metadata;
 
 namespace states.Mongo.Mappers;
@@ -322,6 +325,16 @@ public static class FunnelDocumentMapper
                 TriggerOnce = x.TriggerOnce
             },
 
+            ConditionEdge x => new ConditionEdgeDocument
+            {
+                Id = x.Id,
+                Source = x.Source,
+                Target = x.Target,
+                Order = x.Order,
+                Condition = ToDocument(x.Condition),
+                Label = x.Label
+            },
+
             _ => throw new NotSupportedException($"Unsupported edge dto type: {dto.GetType().Name}")
         };
     }
@@ -351,7 +364,96 @@ public static class FunnelDocumentMapper
                 TriggerOnce: x.TriggerOnce
             ),
 
+            ConditionEdgeDocument x => new ConditionEdge(
+                Id: x.Id,
+                Source: x.Source,
+                Target: x.Target,
+                Order: x.Order,
+                Condition: ToDto(x.Condition),
+                Label: x.Label
+            ),
+
             _ => throw new NotSupportedException($"Unsupported edge document type: {document.GetType().Name}")
+        };
+    }
+    #endregion
+
+    #region condition
+    private static LeadConditionDocument ToDocument(LeadCondition dto)
+    {
+        return dto switch
+        {
+            AndGroup x => new AndGroupDocument
+            {
+                Children = x.Children.Select(ToDocument).ToList()
+            },
+
+            OrGroup x => new OrGroupDocument
+            {
+                Children = x.Children.Select(ToDocument).ToList()
+            },
+
+            TagsCondition x => new TagsConditionDocument
+            {
+                Operator = x.Operator,
+                Values = x.Values.ToList()
+            },
+
+            CampaignCondition x => new CampaignConditionDocument
+            {
+                Operator = x.Operator,
+                Values = x.Values.ToList()
+            },
+
+            DepositCountCondition x => new DepositCountConditionDocument
+            {
+                Operator = x.Operator,
+                Value = x.Value
+            },
+
+            TimeOfDayCondition x => new TimeOfDayConditionDocument
+            {
+                From = x.From.ToString("HH:mm", CultureInfo.InvariantCulture),
+                To = x.To.ToString("HH:mm", CultureInfo.InvariantCulture),
+                TimeZone = x.TimeZone,
+                Days = x.Days?.Distinct().ToList()
+            },
+
+            _ => throw new NotSupportedException($"Unsupported condition dto type: {dto.GetType().Name}")
+        };
+    }
+
+    private static LeadCondition ToDto(LeadConditionDocument document)
+    {
+        return document switch
+        {
+            AndGroupDocument x => new AndGroup(x.Children.Select(ToDto).ToList()),
+
+            OrGroupDocument x => new OrGroup(x.Children.Select(ToDto).ToList()),
+
+            TagsConditionDocument x => new TagsCondition(
+                Operator: x.Operator,
+                Values: x.Values
+            ),
+
+            CampaignConditionDocument x => new CampaignCondition(
+                Operator: x.Operator,
+                Values: x.Values
+            ),
+
+            DepositCountConditionDocument x => new DepositCountCondition(
+                Operator: x.Operator,
+                Value: x.Value
+            ),
+
+            TimeOfDayConditionDocument x => new TimeOfDayCondition(
+                From: TimeOnly.Parse(x.From, CultureInfo.InvariantCulture),
+                To: TimeOnly.Parse(x.To, CultureInfo.InvariantCulture),
+                TimeZone: x.TimeZone,
+                Days: x.Days
+            ),
+
+            _ => throw new NotSupportedException($"Unsupported condition document type: {document.GetType().Name}")
         };
     }
     #endregion

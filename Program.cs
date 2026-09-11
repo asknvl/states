@@ -6,6 +6,7 @@ using OpenTelemetry.Logs;
 using OpenTelemetry.Resources;
 using states.Dtos.Funnels.Examples;
 using states.Dtos.Edges;
+using states.Exceptions;
 using states.Dtos.LeadEvents;
 using states.Dtos.Nodes;
 using states.Mongo;
@@ -276,6 +277,7 @@ namespace states
 
             var app = builder.Build();
 
+            app.UseExceptionMiddleware();
 
             using (var scope = app.Services.CreateScope())
             {
