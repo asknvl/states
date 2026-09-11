@@ -221,7 +221,7 @@ public class TGEngineClient : ITGEngineClient
 
         // 502/503/504 на деплое отдаёт прокси, не дотянувшись до апстрима; 5xx/408/429 самого
         // tgengine тоже имеет смысл повторить. Остальные 4xx (400/404) — ошибка запроса
-        // или конфигурации, ретрай не поможет: пусть падает в Fail (+Manual для критичных тасок).
+        // или конфигурации, ретрай не поможет: пусть падает в Fail (+Error для критичных тасок).
         if (status is 408 or 429 or >= 500)
         {
             var errorText = await response.Content.ReadAsStringAsync(ct);

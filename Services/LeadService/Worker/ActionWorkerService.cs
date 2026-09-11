@@ -19,7 +19,7 @@ public sealed class ActionWorkerService : BackgroundService
     private readonly int maxConcurrency = 30;
 
     // Ретраи transient-ошибок: 30с → 1м → 2м → 4м → 8м (±20% джиттера), итого ~15 минут,
-    // после чего обычный Fail (+Manual для критичных тасок).
+    // после чего обычный Fail (+Error для критичных тасок).
     private const int MaxRetryAttempts = 5;
 
     // «Бот ещё не поднялся» — обычно гонка с деплоем tgengine: рантаймы ботов стартуют
@@ -92,13 +92,13 @@ public sealed class ActionWorkerService : BackgroundService
         {
             logger.LogInformation($"ActionWorkerService Processing Task: {task}");
 
-            // Статус лида сверяем непосредственно перед выполнением: Manual (лида ведёт оператор)
-            // и Blocked (писать некуда) глушат всю автоматику, включая MarkRead. Сюда попадают
-            // таски, забранные в работу до перевода статуса (InProgress не накрывается
-            // CancelPendingByLead), и таски, вставленные конкурентным входящим сигналом
-            // уже после отмены pending.
+            // Статус лида сверяем непосредственно перед выполнением: Manual (лида ведёт оператор),
+            // Error (лид выпал из автоматики по ошибке) и Blocked (писать некуда) глушат всю
+            // автоматику, включая MarkRead. Сюда попадают таски, забранные в работу до перевода
+            // статуса (InProgress не накрывается CancelPendingByLead), и таски, вставленные
+            // конкурентным входящим сигналом уже после отмены pending.
             var leadStatus = await leadStateRepository.GetStatus(task.LeadStateId, ct);
-            if (leadStatus is null or LeadFunnelStatus.Manual or LeadFunnelStatus.Blocked)
+            if (leadStatus is null or LeadFunnelStatus.Manual or LeadFunnelStatus.Error or LeadFunnelStatus.Blocked)
             {
                 logger.LogInformation(
                     "Action task {TaskId} cancelled before execution: lead {LeadStateId} status is {Status}",
@@ -143,10 +143,10 @@ public sealed class ActionWorkerService : BackgroundService
 
             await taskRepository.Reschedule(task.Id, DateTime.UtcNow + delay, ct);
         }
-        // Лид недостижим (заблокировал бота или удалил аккаунт). В Manual не уводим: писать
-        // ему некуда, оператор бесполезен, а статус Blocked приедет событием деактивации бота
-        // из tgengine — Manual с ним только конфликтовал бы, затирая или затираясь
-        // в зависимости от того, что запишется последним.
+        // Лид недостижим (заблокировал бота или удалил аккаунт). В Error не уводим: это не
+        // сбой автоматики, а статус Blocked приедет событием деактивации бота из tgengine —
+        // Error с ним только конфликтовал бы, затирая или затираясь в зависимости от того,
+        // что запишется последним.
         catch (TelegramActionException ex) when (ex.IsUserUnreachable)
         {
             logger.LogWarning(ex,
@@ -168,7 +168,7 @@ public sealed class ActionWorkerService : BackgroundService
         }
     }
 
-    // Критичная таска уводит лида на оператора; некритичная не должна останавливать воронку:
+    // Критичная таска уводит лида в Error; некритичная не должна останавливать воронку:
     // разблокируем следующую таску ноды и даём ноде завершиться по терминальным статусам —
     // иначе хвост цепочки навсегда остаётся Waiting, а лид замирает на ноде (инцидент 2026-08-19).
     private async Task FinalizeFailedTask(ActionTaskDocument task, string? errorMessage, CancellationToken ct)
@@ -179,7 +179,7 @@ public sealed class ActionWorkerService : BackgroundService
 
         if (task.IsCritical)
         {
-            await leadStateRepository.UpdateLeadStateStatus(task.LeadStateId, LeadFunnelStatus.Manual, ct);
+            await leadStateRepository.UpdateLeadStateStatus(task.LeadStateId, LeadFunnelStatus.Error, ct);
         }
         else
         {

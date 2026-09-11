@@ -68,13 +68,14 @@ public sealed class PushWorkerService : BackgroundService
         {
             logger.LogInformation($"PushWorkerService Processing Task: {task.Id}");
 
-            // Manual (лида ведёт оператор) и Blocked (писать некуда) глушат пуши: сюда попадают
-            // таски, забранные в работу до перевода статуса — pending-таски отменяет
-            // CancelPendingTasks при самом переводе. Fail здесь — не «ошибка»: у push-тасок нет
-            // терминальных статусов, Fail и Complete одинаково просто удаляют документ (память об
-            // отправленных пушах живёт в FunnelLeadState.Pushes), так что это обычная отмена.
+            // Manual (лида ведёт оператор), Error (лид выпал из автоматики по ошибке) и Blocked
+            // (писать некуда) глушат пуши: сюда попадают таски, забранные в работу до перевода
+            // статуса — pending-таски отменяет CancelPendingTasks при самом переводе. Fail здесь —
+            // не «ошибка»: у push-тасок нет терминальных статусов, Fail и Complete одинаково просто
+            // удаляют документ (память об отправленных пушах живёт в FunnelLeadState.Pushes),
+            // так что это обычная отмена.
             var leadStatus = await leadStateRepository.GetStatus(task.LeadStateId, ct);
-            if (leadStatus is null or LeadFunnelStatus.Manual or LeadFunnelStatus.Blocked)
+            if (leadStatus is null or LeadFunnelStatus.Manual or LeadFunnelStatus.Error or LeadFunnelStatus.Blocked)
             {
                 logger.LogInformation(
                     "Push task {TaskId} dropped: lead {LeadStateId} status is {Status}",

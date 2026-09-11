@@ -493,7 +493,7 @@ public class LeadProgressionService : ILeadProgressionService
             // случай, если entry point не резолвится (node == null).
             Status = isMigrated
                 ? request.Status!.Value
-                : (node is null ? LeadFunnelStatus.Manual : LeadFunnelStatus.Nothing),
+                : (node is null ? LeadFunnelStatus.Error : LeadFunnelStatus.Nothing),
 
             IsInputTranslatorOn = funnel?.IsInputTranslatorOn ?? false,
             IsOutputTranslatorOn = funnel?.IsOutputTranslatorOn ?? false,
@@ -620,14 +620,14 @@ public class LeadProgressionService : ILeadProgressionService
         // Предохранитель от цикла нод без action-задач (Pass/Condition-грани, заведённые
         // «назад»): такая цепочка раскручивается синхронной рекурсией и без лимита не
         // завершилась бы никогда. Condition-грани делают петлю детерминированной, поэтому
-        // лимит обязателен. Лид уходит в Manual — это аномалия конфигурации воронки.
+        // лимит обязателен. Лид уходит в Error — это аномалия конфигурации воронки.
         if (chainDepth >= MaxAutoTransitionChain)
         {
             logger.LogError(
-                "Lead {LeadStateId} exceeded {Limit} chained auto-transitions (possible loop of nodes without actions), moving to Manual",
+                "Lead {LeadStateId} exceeded {Limit} chained auto-transitions (possible loop of nodes without actions), moving to Error",
                 leadStateId, MaxAutoTransitionChain);
 
-            await leadStateRepository.UpdateLeadStateStatus(leadStateId, LeadFunnelStatus.Manual, ct);
+            await leadStateRepository.UpdateLeadStateStatus(leadStateId, LeadFunnelStatus.Error, ct);
             return;
         }
 
@@ -730,7 +730,7 @@ public class LeadProgressionService : ILeadProgressionService
         var targetNode = flow.Nodes.FirstOrDefault(n => n.Id == selectedEdge.Target);
         if (targetNode == null)
         {
-            await leadStateRepository.UpdateLeadStateStatus(leadStateId, LeadFunnelStatus.Manual, ct);
+            await leadStateRepository.UpdateLeadStateStatus(leadStateId, LeadFunnelStatus.Error, ct);
             throw new InvalidOperationException($"Target node '{selectedEdge.Target}' not found.");
         }
 
@@ -982,12 +982,13 @@ public class LeadProgressionService : ILeadProgressionService
             await leadStateRepository.UpdateLeadStateStatus(leadState.Id, dto.Status.Value, ct);
             logger.LogInformation("Lead {LeadStateId} status manually set to {Status}", leadState.Id, dto.Status.Value);
 
-            // Ручной перевод в Manual отдаёт лида оператору: вся ожидающая автоматика —
-            // экшены ноды, пуши, отложенная прочитка — отменяется. Статус выставлен ДО отмены:
-            // новых тасков Manual-лид не получит (входящий сигнал захватывает только Waiting),
-            // а таски, забранные воркером до перевода (InProgress, отмене не поддаются),
-            // отсеет гвард по статусу лида в воркерах перед выполнением.
-            if (dto.Status.Value == LeadFunnelStatus.Manual)
+            // Ручной перевод в Manual отдаёт лида оператору (Error — та же семантика: автоматика
+            // стоит): вся ожидающая автоматика — экшены ноды, пуши, отложенная прочитка —
+            // отменяется. Статус выставлен ДО отмены: новых тасков такой лид не получит
+            // (входящий сигнал захватывает только Waiting), а таски, забранные воркером
+            // до перевода (InProgress, отмене не поддаются), отсеет гвард по статусу лида
+            // в воркерах перед выполнением.
+            if (dto.Status.Value is LeadFunnelStatus.Manual or LeadFunnelStatus.Error)
                 await CancelPendingTasks(leadState.Id, ct, includeMarkRead: true);
         }
 

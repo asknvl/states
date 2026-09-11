@@ -300,7 +300,7 @@ namespace states.Services.FunnelService.Application
         // Повисшие грани (source/target указывает на несуществующую ноду) вычищаем при
         // сохранении: редактор их не отрисовывает и удалить через UI не даёт, но исправно
         // шлёт обратно с каждым сейвом, а рантайм по такой грани честно переходит и роняет
-        // лида в Manual с «Target node not found» (инцидент 2026-09-11 — Split на удалённую
+        // лида в Error с «Target node not found» (инцидент 2026-09-11 — Split на удалённую
         // ноду). Чистим до валидации условий: невидимая пользователю condition-грань не
         // должна блокировать сохранение флоу.
         private void RemoveOpenEdges(Guid funnelId, Flow flow)

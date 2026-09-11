@@ -11,7 +11,7 @@ public interface IActionTaskRepository
     Task Fail(Guid taskId, CancellationToken ct);
 
     // Отмена конкретной таски, уже забранной в работу: гвард воркера по статусу лида
-    // (Manual/Blocked/удалён) закрывает её как Cancelled вместо выполнения.
+    // (Manual/Error/Blocked/удалён) закрывает её как Cancelled вместо выполнения.
     Task Cancel(Guid taskId, CancellationToken ct);
     Task Reschedule(Guid taskId, DateTime nextAttemptAt, CancellationToken ct);
     Task<List<ActionTaskDocument>> GetByLeadAndNode(Guid leadStateId, Guid nodeId, CancellationToken ct);
