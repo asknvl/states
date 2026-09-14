@@ -83,8 +83,10 @@ namespace states
                 options.OperationFilter<RemoveErrorBodiesOperationFilter>();
                 // oneOf-схемы для [JsonPolymorphic]-иерархий (Edge, NodeData, LeadCondition,
                 // LeadEventBaseDto): подтипы и дискриминатор Swashbuckle берёт из STJ-атрибутов,
-                // схема каждого подтипа самостоятельная — как в tgengine
+                // схема каждого подтипа самостоятельная — как в tgengine. Фильтр дополнительно
+                // объявляет в схеме подтипа обязательное поле-дискриминатор с его значением.
                 options.UseOneOfForPolymorphism();
+                options.SchemaFilter<DiscriminatorSchemaFilter>();
             });
 
             BsonSerializer.RegisterSerializer(new GuidSerializer(GuidRepresentation.Standard));
