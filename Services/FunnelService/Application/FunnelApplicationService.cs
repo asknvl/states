@@ -304,6 +304,10 @@ namespace states.Services.FunnelService.Application
             var flowIds = request.FlowIds?.ToHashSet() ?? [];
             var nodeIds = request.NodeIds?.ToHashSet() ?? [];
 
+            // Разделение доступа по спейсам: непустой SpaceIds ограничивает лукап
+            // этими спейсами, пустой/отсутствующий — весь тенант (контракт BFF).
+            var spaceIds = request.SpaceIds?.ToHashSet() ?? [];
+
             var funnels = new Dictionary<Guid, string>();
             var flows = new Dictionary<Guid, string>();
             var nodes = new Dictionary<Guid, string>();
@@ -317,6 +321,10 @@ namespace states.Services.FunnelService.Application
 
                 foreach (var document in documents)
                 {
+                    // Вне скоупа — воронка целиком, вместе с её флоу и нодами.
+                    if (spaceIds.Count > 0 && !spaceIds.Contains(document.SpaceId))
+                        continue;
+
                     if (funnelIds.Contains(document.Id))
                         funnels[document.Id] = document.Name;
 
@@ -339,7 +347,14 @@ namespace states.Services.FunnelService.Application
             {
                 var tenantTags = await tenantTagsRepository.GetByIds(request.TenantId, request.TagIds);
                 foreach (var tenantTag in tenantTags)
+                {
+                    // Спейсы тега — из usages; после удаления воронок они могут быть
+                    // шире фактических (см. GetTagsByTenant), для лукапа имён приемлемо.
+                    if (spaceIds.Count > 0 && !tenantTag.Usages.Any(u => spaceIds.Contains(u.SpaceId)))
+                        continue;
+
                     tags[tenantTag.TagId] = tenantTag.TagName;
+                }
             }
 
             return new LookupResponseDto(funnels, flows, nodes, tags);
