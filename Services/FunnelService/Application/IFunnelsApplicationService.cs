@@ -35,5 +35,7 @@ namespace states.Services.FunnelService.Application
         Task RemoveFlow(Guid funnelId, Guid flowId, CancellationToken ct);
 
         Task<IReadOnlyCollection<NodeShortDto>> GetNodesShort(Guid funnelId, Guid flowId, CancellationToken ct);
+
+        Task<LookupResponseDto> GetLookupData(LookupRequestDto request, CancellationToken ct);
     }
 }

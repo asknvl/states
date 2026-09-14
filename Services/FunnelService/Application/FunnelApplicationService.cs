@@ -297,6 +297,55 @@ namespace states.Services.FunnelService.Application
         }
         #endregion
 
+        #region lookup
+        public async Task<LookupResponseDto> GetLookupData(LookupRequestDto request, CancellationToken ct)
+        {
+            var funnelIds = request.FunnelIds?.ToHashSet() ?? [];
+            var flowIds = request.FlowIds?.ToHashSet() ?? [];
+            var nodeIds = request.NodeIds?.ToHashSet() ?? [];
+
+            var funnels = new Dictionary<Guid, string>();
+            var flows = new Dictionary<Guid, string>();
+            var nodes = new Dictionary<Guid, string>();
+            var tags = new Dictionary<Guid, string>();
+
+            if (funnelIds.Count > 0 || flowIds.Count > 0 || nodeIds.Count > 0)
+            {
+                // Флоу и ноды вложены в документ воронки, отдельных коллекций у них нет —
+                // один скан воронок тенанта закрывает все три словаря.
+                var documents = await funnelsRepository.GetFunnels(request.TenantId, null, null, ct);
+
+                foreach (var document in documents)
+                {
+                    if (funnelIds.Contains(document.Id))
+                        funnels[document.Id] = document.Name;
+
+                    foreach (var flow in document.Flows)
+                    {
+                        if (flowIds.Contains(flow.Id))
+                            flows[flow.Id] = flow.Name;
+
+                        if (nodeIds.Count == 0)
+                            continue;
+
+                        foreach (var node in flow.Nodes)
+                            if (nodeIds.Contains(node.Id))
+                                nodes[node.Id] = node.Data.Label;
+                    }
+                }
+            }
+
+            if (request.TagIds is { Count: > 0 })
+            {
+                var tenantTags = await tenantTagsRepository.GetByIds(request.TenantId, request.TagIds);
+                foreach (var tenantTag in tenantTags)
+                    tags[tenantTag.TagId] = tenantTag.TagName;
+            }
+
+            return new LookupResponseDto(funnels, flows, nodes, tags);
+        }
+        #endregion
+
         // Повисшие грани (source/target указывает на несуществующую ноду) вычищаем при
         // сохранении: редактор их не отрисовывает и удалить через UI не даёт, но исправно
         // шлёт обратно с каждым сейвом, а рантайм по такой грани честно переходит и роняет

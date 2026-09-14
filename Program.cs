@@ -81,50 +81,10 @@ namespace states
                 options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, xmlFilename));
                 options.ExampleFilters();
                 options.OperationFilter<RemoveErrorBodiesOperationFilter>();
-                options.SchemaFilter<DiscriminatorEnumSchemaFilter>();
-
+                // oneOf-схемы для [JsonPolymorphic]-иерархий (Edge, NodeData, LeadCondition,
+                // LeadEventBaseDto): подтипы и дискриминатор Swashbuckle берёт из STJ-атрибутов,
+                // схема каждого подтипа самостоятельная — как в tgengine
                 options.UseOneOfForPolymorphism();
-                options.UseAllOfForInheritance();
-
-                options.SelectSubTypesUsing(baseType =>
-                {
-                    if (baseType == typeof(NodeData))
-                        return [typeof(StartNodeData), typeof(SendPresetNodeData), typeof(ManageTagNodeData), typeof(AiReplyNodeData), typeof(ChangeFlowNodeData), typeof(SendWebhookNodeData)];
-                    if (baseType == typeof(Edge))
-                        return [typeof(PassEdge), typeof(SplitEdge), typeof(AiRouterEdge)];
-                    if (baseType == typeof(LeadEventBaseDto))
-                        return [typeof(BotActivationEventDto), typeof(BotDeactivationEventDto), typeof(ChannelSubscriptionEventDto), typeof(ContactEventDto), typeof(RegistrationEventDto), typeof(SaleEventDto), typeof(ResaleEventDto)];
-                    return [];
-                });
-
-                options.SelectDiscriminatorNameUsing(baseType =>
-                {
-                    if (baseType == typeof(NodeData)) return "nodeType";
-                    if (baseType == typeof(Edge)) return "edgeType";
-                    if (baseType == typeof(LeadEventBaseDto)) return "eventType";
-                    return null;
-                });
-
-                options.SelectDiscriminatorValueUsing(subType =>
-                {
-                    if (subType == typeof(StartNodeData)) return nameof(NodeType.Start);
-                    if (subType == typeof(SendPresetNodeData)) return nameof(NodeType.SendPreset);
-                    if (subType == typeof(ManageTagNodeData)) return nameof(NodeType.ManageTag);
-                    if (subType == typeof(AiReplyNodeData)) return nameof(NodeType.AiReply);
-                    if (subType == typeof(ChangeFlowNodeData)) return nameof(NodeType.ChangeFlow);
-                    if (subType == typeof(SendWebhookNodeData)) return nameof(NodeType.SendWebhook);
-                    if (subType == typeof(PassEdge)) return nameof(EdgeType.Pass);
-                    if (subType == typeof(SplitEdge)) return nameof(EdgeType.Split);
-                    if (subType == typeof(AiRouterEdge)) return nameof(EdgeType.AiRouter);
-                    if (subType == typeof(BotActivationEventDto)) return "BotActivation";
-                    if (subType == typeof(BotDeactivationEventDto)) return "BotDeactivation";
-                    if (subType == typeof(ChannelSubscriptionEventDto)) return "ChannelSubscribtion";
-                    if (subType == typeof(ContactEventDto)) return "Contact";
-                    if (subType == typeof(RegistrationEventDto)) return "Registration";
-                    if (subType == typeof(SaleEventDto)) return "Sale";
-                    if (subType == typeof(ResaleEventDto)) return "Resale";
-                    return null;
-                });
             });
 
             BsonSerializer.RegisterSerializer(new GuidSerializer(GuidRepresentation.Standard));

@@ -339,5 +339,23 @@ namespace states.Controllers
         }
 
         #endregion
+
+        #region lookup
+
+        [HttpPost("lookup")]
+        [Produces("application/json")]
+        [SwaggerOperation(
+            Summary = "Resolves entity names (funnels, flows, nodes, tags) by ids",
+            Description = "Ids that are not found are omitted from the dictionaries. SpaceIds are not resolved by this service.")]
+        [ProducesResponseType(typeof(LookupResponseDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> GetLookupData([FromBody] LookupRequestDto request, CancellationToken ct)
+        {
+            var result = await funnelsApplicationService.GetLookupData(request, ct);
+            return Ok(result);
+        }
+
+        #endregion
     }
 }
