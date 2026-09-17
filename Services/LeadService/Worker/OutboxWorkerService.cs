@@ -91,6 +91,9 @@ public sealed class OutboxWorkerService(
                                 : null,
                             Tags: created.Tags is { Count: > 0 }
                                 ? created.Tags.Select(t => t.ToDto()).ToList()
+                                : null,
+                            AdParameters: created.AdParameters is { Count: > 0 }
+                                ? created.AdParameters
                                 : null);
 
                     await eventService.Publish(new LeadStateCreatedEvent(scp), ct);

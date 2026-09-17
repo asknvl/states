@@ -107,6 +107,11 @@ public sealed class LeadStateCreatedOutboxDocument : OutboxDocument
     [BsonElement("postbackParameters")]
     public Dictionary<string, string> PostbackParameters { get; set; } = [];
 
+    // Рекламные параметры атрибуции лида — тоже внутри created-события: атрибуция
+    // происходит ровно один раз, при входе в воронку, отдельного changed-события нет.
+    [BsonElement("adParameters")]
+    public Dictionary<string, string> AdParameters { get; set; } = [];
+
     // Начальные теги (перенесены миграцией) — тоже внутри created-события, а не отдельным
     // LeadTagChanged следом: на массовой материализации второе событие на каждого
     // тегированного лида удваивало бы волну outbox → Kafka → tgengine.

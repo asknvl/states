@@ -39,5 +39,9 @@ public sealed record EnterFunnelRequest(
     // сервиса). Кладутся прямо в создаваемый FunnelLeadState и уезжают в tgengine внутри
     // события LeadStateCreated — БЕЗ отдельного события на каждого лида: при массовой
     // материализации это удержало бы волну в outbox/Kafka от роста в полтора раза.
-    IReadOnlyDictionary<string, string>? PostbackParameters = null
+    IReadOnlyDictionary<string, string>? PostbackParameters = null,
+
+    // Рекламные параметры атрибуции лида (собирает campaigns, см. AdParametersBuilder).
+    // Тоже едут в tgengine внутри LeadStateCreated, без отдельного события.
+    IReadOnlyDictionary<string, string>? AdParameters = null
 );

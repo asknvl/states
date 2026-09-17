@@ -518,6 +518,13 @@ public class LeadProgressionService : ILeadProgressionService
             // отдельного события: уедут в tgengine внутри LeadStateCreated (см. CreateLeadState).
             PostbackParameters = request.PostbackParameters is { Count: > 0 }
                 ? new Dictionary<string, string>(request.PostbackParameters)
+                : [],
+
+            // Рекламные параметры атрибуции — как и postback-параметры, пассажирами
+            // в LeadStateCreated. Если у лида уже есть состояния, этот словарь будет
+            // заменён словарём первого касания (см. CreateLeadState).
+            AdParameters = request.AdParameters is { Count: > 0 }
+                ? new Dictionary<string, string>(request.AdParameters)
                 : []
         };
 

@@ -147,6 +147,28 @@ namespace states.Mongo.Repositories
             throw new InvalidOperationException($"Failed to add tag to funnel '{funnelId}'.");
         }
 
+        public async Task<IReadOnlyList<Guid>> GetUsedTagIds(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, CancellationToken ct)
+        {
+            // Пустой spaceIds — скоуп не ограничен, весь тенант (конвенция Lookup).
+            var filters = new List<FilterDefinition<FunnelDocument>>
+            {
+                Builders<FunnelDocument>.Filter.Eq(x => x.TenantId, tenantId)
+            };
+
+            if (spaceIds.Count > 0)
+                filters.Add(Builders<FunnelDocument>.Filter.In(x => x.SpaceId, spaceIds));
+
+            var funnels = await collection
+                .Find(Builders<FunnelDocument>.Filter.And(filters))
+                .Project(x => new { x.Tags })
+                .ToListAsync(ct);
+
+            return funnels
+                .SelectMany(f => (f.Tags ?? []).Select(t => t.Id))
+                .Distinct()
+                .ToList();
+        }
+
         public async Task<IReadOnlyList<Guid>> GetFunnelIdsByTag(Guid tenantId, Guid tagId, CancellationToken ct)
         {
             var filter = Builders<FunnelDocument>.Filter.And(

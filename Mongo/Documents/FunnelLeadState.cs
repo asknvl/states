@@ -128,6 +128,13 @@ namespace states.Mongo.Documents
         [BsonElement("postbackParameters")]
         public Dictionary<string, string> PostbackParameters { get; set; } = [];
 
+        // Рекламные параметры атрибуции лида (собирает campaigns, AdParametersBuilder):
+        // параметры клика площадки + start_parameter, у трафика без клика — только
+        // start_parameter. Принадлежат лиду и фиксируются его первым входом: у всех
+        // FunnelLeadState лида словарь одинаковый — см. LeadStateRepository.CreateLeadState.
+        [BsonElement("adParameters")]
+        public Dictionary<string, string> AdParameters { get; set; } = [];
+
         // Момент первого входящего сообщения лида. Пока null — событие Contact ещё не записано;
         // выставляется атомарно один раз (см. LeadStateRepository.TryMarkFirstContact).
         [BsonElement("firstContactAt")]

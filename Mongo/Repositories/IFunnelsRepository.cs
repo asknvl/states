@@ -18,6 +18,7 @@ namespace states.Mongo.Repositories
         Task<IReadOnlyList<TagDocument>> AddTag(Guid funnelId, Guid tagId, CancellationToken ct);
         Task<IReadOnlyList<TagDocument>> RemoveTag(Guid funnelId, Guid tagId, CancellationToken ct);
         Task<IReadOnlyList<Guid>> GetFunnelIdsByTag(Guid tenantId, Guid tagId, CancellationToken ct);
+        Task<IReadOnlyList<Guid>> GetUsedTagIds(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, CancellationToken ct);
 
         Task<IReadOnlyCollection<VariableDocument>> GetVariables(Guid funnelId, CancellationToken ct);
         Task<IReadOnlyList<VariableDocument>> AddVariable(Guid funnelId, VariableDocument variable, CancellationToken ct);

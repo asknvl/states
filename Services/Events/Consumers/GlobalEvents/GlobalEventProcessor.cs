@@ -164,7 +164,9 @@ public class GlobalEventProcessor(
                 MigrationFrom: entryPoint.MigrationFrom,
 
                 Tags: migrated?.Tags.Select(t => new Dtos.Funnels.Tag(t.TagId, t.Name)).ToList(),
-                Status: migrated?.Status);
+                Status: migrated?.Status,
+
+                AdParameters: entryPoint.AdParameters);
         }
 
         await leadEventsRepository.Create(new BotActivationEventDocument

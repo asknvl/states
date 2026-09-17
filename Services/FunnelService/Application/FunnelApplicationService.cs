@@ -148,20 +148,16 @@ namespace states.Services.FunnelService.Application
             return await tagResolver.Resolve(document);
         }
 
-        public async Task<IReadOnlyCollection<Tag>> GetTagsByTenant(Guid tenantId, Guid spaceId, CancellationToken ct)
+        public async Task<IReadOnlyCollection<Tag>> GetTagsByTenant(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, CancellationToken ct)
         {
             // Используемость выводится из воронок (истина членства), а не из usages:
-            // usages текут при удалении воронок. Для будущей фильтрации по спейсу
-            // достаточно передать spaceId в GetFunnels.
-            var funnels = await funnelsRepository.GetFunnels(tenantId, null, null, ct);
-            var usedTagIds = funnels
-                .SelectMany(f => f.Tags.Select(t => t.Id))
-                .Distinct()
-                .ToList();
+            // usages текут при удалении воронок.
+            var usedTagIds = await funnelsRepository.GetUsedTagIds(tenantId, spaceIds, ct);
 
             var tenantTags = await tenantTagsRepository.GetByIds(tenantId, usedTagIds);
             return tenantTags
                 .Select(t => new Tag(t.TagId, t.TagName))
+                .OrderBy(t => t.Name, StringComparer.InvariantCultureIgnoreCase)
                 .ToList();
         }
 

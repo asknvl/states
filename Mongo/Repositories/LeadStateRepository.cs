@@ -157,6 +157,13 @@ public class LeadStateRepository : ILeadStateRepository
                     merged[key] = value;
 
                 state.PostbackParameters = merged;
+
+                // adParameters рождаются ровно один раз — при первом касании воронки лидом
+                // (создание самого первого его состояния). Все последующие состояния наследуют
+                // словарь sibling-а как есть, даже пустой; словарь текущего входа отбрасывается:
+                // повторный вход через другого бота — не новая атрибуция. Так у всех состояний
+                // лида словарь эквивалентен словарю первого касания.
+                state.AdParameters = new Dictionary<string, string>(sibling.AdParameters);
             }
 
             await collection.InsertOneAsync(session, state, cancellationToken: ct);
@@ -193,7 +200,8 @@ public class LeadStateRepository : ILeadStateRepository
                 // outbox → Kafka → tgengine. Раньше теги шли вторым событием с version+1 (чтобы
                 // tgengine не отбросил его по версии) — теперь и костыль с версией не нужен.
                 Tags = state.Tags,
-                PostbackParameters = state.PostbackParameters
+                PostbackParameters = state.PostbackParameters,
+                AdParameters = state.AdParameters
             }, cancellationToken: ct);
         }, ct);
 

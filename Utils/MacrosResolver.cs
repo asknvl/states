@@ -39,6 +39,9 @@ namespace states.Utils
             foreach (var kv in leadState.PostbackParameters)
                 macros[$"pb.{kv.Key}"] = kv.Value;
 
+            foreach (var kv in leadState.AdParameters)
+                macros[$"ad.{kv.Key}"] = kv.Value;
+
             if (!string.IsNullOrEmpty(leadState.StartParameter))
             {
                 var startParts = parseStartParameter(leadState.StartParameter);

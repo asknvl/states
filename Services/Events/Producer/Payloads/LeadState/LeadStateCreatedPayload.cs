@@ -31,7 +31,11 @@ namespace states.Services.Events.Producer.Payloads.LeadState
         // старые консьюмеры незнакомые свойства игнорируют, null/пусто — ничего не делать.
         // Отдельные LeadPostbackParametersChanged/LeadTagChanged при создании не шлются.
         Dictionary<string, string>? PostbackParameters = null,
-        List<states.Dtos.Funnels.Tag>? Tags = null
+        List<states.Dtos.Funnels.Tag>? Tags = null,
+
+        // Рекламные параметры атрибуции лида (собирает campaigns, AdParametersBuilder) —
+        // атрибуция происходит один раз при входе, changed-события у этого словаря нет.
+        Dictionary<string, string>? AdParameters = null
     ) : LeadStateChangeEventPayloadBase(
             TenantId: TenantId,
             SpaceId: SpaceId,
