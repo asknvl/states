@@ -59,6 +59,10 @@ namespace states.Mongo.Repositories
                 LeadEventTypes.Registration => Builders<LeadEventBaseDocument>.Filter.OfType<RegistrationLeadEvent>(),
                 LeadEventTypes.Sale => Builders<LeadEventBaseDocument>.Filter.OfType<SaleLeadEvent>(),
                 LeadEventTypes.Resale => Builders<LeadEventBaseDocument>.Filter.OfType<ResaleLeadEvent>(),
+                LeadEventTypes.Commission => Builders<LeadEventBaseDocument>.Filter.OfType<CommissionLeadEvent>(),
+                LeadEventTypes.WithdrawPending => Builders<LeadEventBaseDocument>.Filter.OfType<WithdrawPendingLeadEvent>(),
+                LeadEventTypes.WithdrawFailed => Builders<LeadEventBaseDocument>.Filter.OfType<WithdrawFailedLeadEvent>(),
+                LeadEventTypes.WithdrawSucceeded => Builders<LeadEventBaseDocument>.Filter.OfType<WithdrawSucceededLeadEvent>(),
                 _ => null
             };
         }

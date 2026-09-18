@@ -35,6 +35,22 @@ namespace states.Services.LeadEventsService.Mapping
                     x.Id, x.TenantId, x.SpaceId, x.LeadId, x.CreatedAt, x.EventId, x.Status,
                     x.DepositAmount, x.CurrencyCode),
 
+                CommissionLeadEvent x => new CommissionEventDto(
+                    x.Id, x.TenantId, x.SpaceId, x.LeadId, x.CreatedAt, x.EventId, x.Status,
+                    x.Amount, x.CurrencyCode),
+
+                WithdrawPendingLeadEvent x => new WithdrawPendingEventDto(
+                    x.Id, x.TenantId, x.SpaceId, x.LeadId, x.CreatedAt, x.EventId, x.Status,
+                    x.Amount, x.CurrencyCode),
+
+                WithdrawFailedLeadEvent x => new WithdrawFailedEventDto(
+                    x.Id, x.TenantId, x.SpaceId, x.LeadId, x.CreatedAt, x.EventId, x.Status,
+                    x.Amount, x.CurrencyCode),
+
+                WithdrawSucceededLeadEvent x => new WithdrawSucceededEventDto(
+                    x.Id, x.TenantId, x.SpaceId, x.LeadId, x.CreatedAt, x.EventId, x.Status,
+                    x.Amount, x.CurrencyCode),
+
                 _ => throw new NotSupportedException($"Unsupported lead event document type: {document.GetType().Name}")
             };
         }

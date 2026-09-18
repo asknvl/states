@@ -13,10 +13,11 @@ namespace states.Dtos.LeadEvents
 
     /// <summary>
     /// Type ограничен тем, что реально можно записать (см. LeadEventsApplicationService.BuildDocument):
-    /// Registration/Sale/Resale. Остальные значения LeadEventTypes для импорта не поддержаны — либо
-    /// не несут информации трекера, либо у них ещё нет документного типа в states — и пропускаются.
-    /// Amount/CurrencyCode используются только для Sale/Resale (сумма депозита) и CurrencyCode —
-    /// также для Registration; для прочих типов игнорируются.
+    /// события трекера — Registration/Sale/Resale/Commission/WithdrawPending/WithdrawFailed/
+    /// WithdrawSucceeded. Остальные значения LeadEventTypes (события нашего бота) для импорта не
+    /// поддержаны и пропускаются. Amount — сумма депозита (Sale/Resale), комиссии (Commission) или
+    /// вывода (Withdraw*); CurrencyCode — валюта суммы, для Registration — валюта аккаунта.
+    /// Для прочих типов оба поля игнорируются.
     /// </summary>
     public sealed record ImportLeadEventItemDto(
         string LeadId,

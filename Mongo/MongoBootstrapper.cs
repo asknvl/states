@@ -435,8 +435,9 @@ namespace states.Mongo
                 // Дедупликация по внешнему eventId: повторный/резюмированный прогон импорта миграции
                 // (LeadEventsApplicationService.ImportEvents) и повторная доставка постбэков. Unique +
                 // PARTIAL ($exists: true): под индекс и ограничение попадают только документы, у которых
-                // поле eventId есть (Registration/Sale/Resale — см. типы-наследники); события бота без
-                // eventId не индексируются вовсе, в отличие от sparse (см. комментарий у дропа выше).
+                // поле eventId есть (события трекера: Registration/Sale/Resale/Commission/Withdraw* —
+                // см. типы-наследники); события бота без eventId не индексируются вовсе, в отличие
+                // от sparse (см. комментарий у дропа выше).
                 // Имя задано явно: автогенерённое совпало бы с tenantId_1_eventId_1, и drop-by-name выше
                 // сносил бы этот индекс на каждом старте.
                 new CreateIndexModel<LeadEventBaseDocument>(

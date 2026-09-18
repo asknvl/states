@@ -13,7 +13,11 @@ namespace states.Mongo.Documents.LeadEvents
         typeof(ContactEventDocument),
         typeof(RegistrationLeadEvent),
         typeof(ResaleLeadEvent),
-        typeof(SaleLeadEvent))]
+        typeof(SaleLeadEvent),
+        typeof(CommissionLeadEvent),
+        typeof(WithdrawPendingLeadEvent),
+        typeof(WithdrawFailedLeadEvent),
+        typeof(WithdrawSucceededLeadEvent))]
     public abstract record LeadEventBaseDocument
     {
         public Guid Id { get; set; }

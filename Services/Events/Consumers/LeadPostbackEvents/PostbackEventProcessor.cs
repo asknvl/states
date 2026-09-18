@@ -224,6 +224,61 @@ public class PostbackEventProcessor(
                 CurrencyCode = payload.Currency ?? string.Empty
             },
 
+            PostbackEventType.COMMISSION => new CommissionLeadEvent
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = payload.TenantId,
+                SpaceId = spaceId,
+                LeadId = payload.LeadId,
+                EventId = payload.EventId,
+                Status = status,
+                CreatedAt = payload.ReceivedAt,
+                Amount = payload.Payout ?? 0m,
+                CurrencyCode = payload.Currency ?? string.Empty
+            },
+
+            PostbackEventType.WITHDRAW_PENDING => new WithdrawPendingLeadEvent
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = payload.TenantId,
+                SpaceId = spaceId,
+                LeadId = payload.LeadId,
+                EventId = payload.EventId,
+                Status = status,
+                CreatedAt = payload.ReceivedAt,
+                Amount = payload.Payout ?? 0m,
+                CurrencyCode = payload.Currency ?? string.Empty
+            },
+
+            PostbackEventType.WITHDRAW_FAILED => new WithdrawFailedLeadEvent
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = payload.TenantId,
+                SpaceId = spaceId,
+                LeadId = payload.LeadId,
+                EventId = payload.EventId,
+                Status = status,
+                CreatedAt = payload.ReceivedAt,
+                Amount = payload.Payout ?? 0m,
+                CurrencyCode = payload.Currency ?? string.Empty
+            },
+
+            PostbackEventType.WITHDRAW_SUCCEEDED => new WithdrawSucceededLeadEvent
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = payload.TenantId,
+                SpaceId = spaceId,
+                LeadId = payload.LeadId,
+                EventId = payload.EventId,
+                Status = status,
+                CreatedAt = payload.ReceivedAt,
+                Amount = payload.Payout ?? 0m,
+                CurrencyCode = payload.Currency ?? string.Empty
+            },
+
+            // PURCHASE/REFUND/CHARGEBACK/CUSTOM в лог лида сознательно не пишутся (продуктового
+            // решения по ним нет) — автоэкшены по ним при этом работают, см. вызов
+            // GetAutoActionEntryPoint выше, куда тип пробрасывается независимо от этого маппинга.
             _ => null
         };
     }

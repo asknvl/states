@@ -9,7 +9,7 @@
         Registration,
         Sale,
         Resale,
-        Comission,
+        Commission,
         WithdrawPending,
         WithdrawFailed,
         WithdrawSucceeded

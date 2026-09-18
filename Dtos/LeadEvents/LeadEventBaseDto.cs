@@ -10,6 +10,10 @@ namespace states.Dtos.LeadEvents
     [JsonDerivedType(typeof(RegistrationEventDto), "Registration")]
     [JsonDerivedType(typeof(SaleEventDto), "Sale")]
     [JsonDerivedType(typeof(ResaleEventDto), "Resale")]
+    [JsonDerivedType(typeof(CommissionEventDto), "Commission")]
+    [JsonDerivedType(typeof(WithdrawPendingEventDto), "WithdrawPending")]
+    [JsonDerivedType(typeof(WithdrawFailedEventDto), "WithdrawFailed")]
+    [JsonDerivedType(typeof(WithdrawSucceededEventDto), "WithdrawSucceeded")]
     public abstract record LeadEventBaseDto(
         Guid Id,
         Guid TenantId,

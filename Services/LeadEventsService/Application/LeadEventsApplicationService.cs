@@ -83,11 +83,11 @@ namespace states.Services.LeadEventsService.Application
                 Skipped: skipped);
         }
 
-        // Registration/Sale/Resale — единственные типы, для которых у states есть достаточно данных
-        // (сумма, валюта) и документный тип. Остальные значения LeadEventTypes либо не несут смысла
-        // как исторический факт трекера (BotActivation/BotDeactivation/Contact/ChannelSubscribtion —
-        // это события нашего бота, не внешнего сервиса), либо для них ещё нет документного типа
-        // в states (Comission/Withdraw*) — такие элементы пропускаются (см. Skipped).
+        // Импортируются только события трекера (Registration/Sale/Resale/Commission/Withdraw*) —
+        // у них есть документный тип и данные (сумма, валюта). Остальные значения LeadEventTypes
+        // (BotActivation/BotDeactivation/Contact/ChannelSubscribtion) — события нашего бота, не
+        // внешнего сервиса, и смысла как перенесённый исторический факт трекера не несут — такие
+        // элементы пропускаются (см. Skipped).
         private static LeadEventBaseDocument? BuildDocument(Guid tenantId, Guid spaceId, ImportLeadEventItemDto item)
         {
             return item.Type switch
@@ -127,6 +127,58 @@ namespace states.Services.LeadEventsService.Application
                     Status = LeadEventStatus.Accepted,
                     CreatedAt = item.OccurredAt,
                     DepositAmount = item.Amount,
+                    CurrencyCode = item.CurrencyCode ?? string.Empty
+                },
+
+                LeadEventTypes.Commission => new CommissionLeadEvent
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenantId,
+                    SpaceId = spaceId,
+                    LeadId = item.LeadId,
+                    EventId = item.ExternalEventId,
+                    Status = LeadEventStatus.Accepted,
+                    CreatedAt = item.OccurredAt,
+                    Amount = item.Amount,
+                    CurrencyCode = item.CurrencyCode ?? string.Empty
+                },
+
+                LeadEventTypes.WithdrawPending => new WithdrawPendingLeadEvent
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenantId,
+                    SpaceId = spaceId,
+                    LeadId = item.LeadId,
+                    EventId = item.ExternalEventId,
+                    Status = LeadEventStatus.Accepted,
+                    CreatedAt = item.OccurredAt,
+                    Amount = item.Amount,
+                    CurrencyCode = item.CurrencyCode ?? string.Empty
+                },
+
+                LeadEventTypes.WithdrawFailed => new WithdrawFailedLeadEvent
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenantId,
+                    SpaceId = spaceId,
+                    LeadId = item.LeadId,
+                    EventId = item.ExternalEventId,
+                    Status = LeadEventStatus.Accepted,
+                    CreatedAt = item.OccurredAt,
+                    Amount = item.Amount,
+                    CurrencyCode = item.CurrencyCode ?? string.Empty
+                },
+
+                LeadEventTypes.WithdrawSucceeded => new WithdrawSucceededLeadEvent
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenantId,
+                    SpaceId = spaceId,
+                    LeadId = item.LeadId,
+                    EventId = item.ExternalEventId,
+                    Status = LeadEventStatus.Accepted,
+                    CreatedAt = item.OccurredAt,
+                    Amount = item.Amount,
                     CurrencyCode = item.CurrencyCode ?? string.Empty
                 },
 
