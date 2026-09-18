@@ -66,6 +66,15 @@ namespace states.Exceptions
                     Instance = ctx.Request.Path
                 },
 
+                SpaceScopeValidationException sv => new ProblemDetails
+                {
+                    Type = "https://httpstatuses.com/400",
+                    Title = "Bad Request",
+                    Status = 400,
+                    Detail = sv.Message,
+                    Instance = ctx.Request.Path
+                },
+
                 // Апп-сервисы states кидают его для отсутствующих воронок/флоу/лидов.
                 KeyNotFoundException kn => new ProblemDetails
                 {

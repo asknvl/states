@@ -26,12 +26,7 @@ namespace states.Controllers
             [FromQuery] Guid? spaceId,
             CancellationToken ct)
         {
-            if (tenantId == Guid.Empty)
-                return Problem(detail: "tenantId is required.", statusCode: StatusCodes.Status400BadRequest);
-
-            if (spaceIds is { Count: > 0 } && spaceIds.Contains(Guid.Empty))
-                return Problem(detail: "spaceIds must not contain an empty guid.", statusCode: StatusCodes.Status400BadRequest);
-
+            // Валидация скоупа (tenantId, пустые guid'ы) — в апп-слое, наружу 400 через мидлвар.
             // Легаси-мост: UI пока шлёт одиночный spaceId. Guid.Empty в нём трактуем как
             // «весь тенант», а не 400 — до этой версии параметр игнорировался, и старый
             // клиент не должен внезапно начать получать ошибки.

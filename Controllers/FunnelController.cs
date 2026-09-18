@@ -65,24 +65,60 @@ namespace states.Controllers
 
         [HttpGet]
         [Produces("application/json")]
-        [SwaggerOperation(Summary = "Gets funnels by tenant, optionally filtered by space and bot")]
+        [SwaggerOperation(
+            Summary = "Gets funnels in the given space scope, optionally filtered by bot",
+            Description = "Non-empty spaceIds restricts the result to funnels of those spaces (access scoping); " +
+                          "empty means the whole tenant. Access rights are not validated by this service — the caller " +
+                          "passes the user's allowed spaces. " +
+                          "The single spaceId parameter is deprecated: it is honored as a one-element scope when spaceIds is absent.")]
         [ProducesResponseType(typeof(IReadOnlyCollection<FunnelDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-        public async Task<IActionResult> Get([FromQuery] Guid tenantId, [FromQuery] Guid? spaceId, [FromQuery] Guid? botId, CancellationToken ct)
+        public async Task<IActionResult> Get(
+            [FromQuery] Guid tenantId,
+            [FromQuery] List<Guid>? spaceIds,
+            [FromQuery] Guid? spaceId,
+            [FromQuery] Guid? botId,
+            CancellationToken ct)
         {
-            var result = await funnelsApplicationService.Get(tenantId, spaceId, botId, ct);
+            var result = await funnelsApplicationService.Get(tenantId, ResolveSpaceScope(spaceIds, spaceId), botId, ct);
             return Ok(result);
         }
 
         [HttpGet("short")]
         [Produces("application/json")]
-        [SwaggerOperation(Summary = "Gets short funnel list by tenant, optionally filtered by space")]
+        [SwaggerOperation(
+            Summary = "Gets short funnel list in the given space scope",
+            Description = "Non-empty spaceIds restricts the result to funnels of those spaces (access scoping); " +
+                          "empty means the whole tenant. Access rights are not validated by this service — the caller " +
+                          "passes the user's allowed spaces. " +
+                          "The single spaceId parameter is deprecated: it is honored as a one-element scope when spaceIds is absent.")]
         [ProducesResponseType(typeof(IReadOnlyCollection<FunnelShortDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-        public async Task<IActionResult> GetShort([FromQuery] Guid tenantId, [FromQuery] Guid? spaceId, CancellationToken ct)
+        public async Task<IActionResult> GetShort(
+            [FromQuery] Guid tenantId,
+            [FromQuery] List<Guid>? spaceIds,
+            [FromQuery] Guid? spaceId,
+            CancellationToken ct)
         {
-            var result = await funnelsApplicationService.GetShort(tenantId, spaceId, ct);
+            var result = await funnelsApplicationService.GetShort(tenantId, ResolveSpaceScope(spaceIds, spaceId), ct);
             return Ok(result);
+        }
+
+        // Легаси-мост: UI пока шлёт одиночный spaceId. В отличие от /tags, здесь он всегда
+        // применялся как честный Eq-фильтр, поэтому проходит как есть, одноэлементным скоупом.
+        // Валидация скоупа (tenantId, пустые guid'ы) — в апп-слое, наружу 400 через мидлвар;
+        // легаси spaceId=Guid.Empty теперь тоже 400 (раньше — Eq по пустому, пустой список).
+        private static List<Guid> ResolveSpaceScope(List<Guid>? spaceIds, Guid? spaceId)
+        {
+            if (spaceIds is { Count: > 0 })
+                return spaceIds.Distinct().ToList();
+
+            if (spaceId is { } legacy)
+                return [legacy];
+
+            return [];
         }
 
         [HttpPatch("{funnelId:guid}/active")]

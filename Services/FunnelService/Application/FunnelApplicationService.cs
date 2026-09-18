@@ -1,5 +1,6 @@
 ﻿using states.Dtos.Funnels;
 using states.Dtos.Nodes;
+using states.Exceptions;
 using states.Mongo.Documents;
 using states.Mongo.Mappers;
 using states.Mongo.Repositories;
@@ -73,9 +74,11 @@ namespace states.Services.FunnelService.Application
             return document.ToDto(await tagResolver.Resolve(document));
         }
 
-        public async Task<IReadOnlyCollection<FunnelDto>> Get(Guid tenantId, Guid? spaceId, Guid? botId, CancellationToken ct)
+        public async Task<IReadOnlyCollection<FunnelDto>> Get(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, Guid? botId, CancellationToken ct)
         {
-            var documents = await funnelsRepository.GetFunnels(tenantId, spaceId, botId, ct);
+            ValidateSpaceScope(tenantId, spaceIds);
+
+            var documents = await funnelsRepository.GetFunnels(tenantId, spaceIds, botId, ct);
 
             var result = new List<FunnelDto>(documents.Count);
             foreach (var document in documents)
@@ -84,10 +87,23 @@ namespace states.Services.FunnelService.Application
             return result;
         }
 
-        public async Task<IReadOnlyCollection<FunnelShortDto>> GetShort(Guid tenantId, Guid? spaceId, CancellationToken ct)
+        public async Task<IReadOnlyCollection<FunnelShortDto>> GetShort(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, CancellationToken ct)
         {
-            var documents = await funnelsRepository.GetFunnels(tenantId, spaceId, null, ct);
+            ValidateSpaceScope(tenantId, spaceIds);
+
+            var documents = await funnelsRepository.GetFunnels(tenantId, spaceIds, null, ct);
             return documents.Select(x => new FunnelShortDto(x.Id, x.Name)).ToList();
+        }
+
+        // Скоуп-контракт списочных запросов (воронки, теги): tenantId обязателен, в скоупе —
+        // только реальные id спейсов; пустой скоуп (весь тенант) валиден. Наружу — 400 через мидлвар.
+        private static void ValidateSpaceScope(Guid tenantId, IReadOnlyCollection<Guid> spaceIds)
+        {
+            if (tenantId == Guid.Empty)
+                throw new SpaceScopeValidationException("tenantId is required.");
+
+            if (spaceIds.Contains(Guid.Empty))
+                throw new SpaceScopeValidationException("spaceIds must not contain an empty guid.");
         }
 
         public async Task SetIsActive(Guid funnelId, bool isActive, CancellationToken ct)
@@ -150,6 +166,8 @@ namespace states.Services.FunnelService.Application
 
         public async Task<IReadOnlyCollection<Tag>> GetTagsByTenant(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, CancellationToken ct)
         {
+            ValidateSpaceScope(tenantId, spaceIds);
+
             // Используемость выводится из воронок (истина членства), а не из usages:
             // usages текут при удалении воронок.
             var usedTagIds = await funnelsRepository.GetUsedTagIds(tenantId, spaceIds, ct);
@@ -312,15 +330,12 @@ namespace states.Services.FunnelService.Application
             if (funnelIds.Count > 0 || flowIds.Count > 0 || nodeIds.Count > 0)
             {
                 // Флоу и ноды вложены в документ воронки, отдельных коллекций у них нет —
-                // один скан воронок тенанта закрывает все три словаря.
-                var documents = await funnelsRepository.GetFunnels(request.TenantId, null, null, ct);
+                // один скан воронок закрывает все три словаря. Скоуп по спейсам уходит
+                // в запрос: вне скоупа — воронка целиком, вместе с её флоу и нодами.
+                var documents = await funnelsRepository.GetFunnels(request.TenantId, spaceIds, null, ct);
 
                 foreach (var document in documents)
                 {
-                    // Вне скоупа — воронка целиком, вместе с её флоу и нодами.
-                    if (spaceIds.Count > 0 && !spaceIds.Contains(document.SpaceId))
-                        continue;
-
                     if (funnelIds.Contains(document.Id))
                         funnels[document.Id] = document.Name;
 

@@ -79,15 +79,16 @@ namespace states.Mongo.Repositories
                 throw new KeyNotFoundException($"Funnel with id '{funnelId}' was not found.");
         }
 
-        public async Task<IReadOnlyCollection<FunnelDocument>> GetFunnels(Guid tenantId, Guid? spaceId, Guid? botId, CancellationToken ct)
+        public async Task<IReadOnlyCollection<FunnelDocument>> GetFunnels(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, Guid? botId, CancellationToken ct)
         {
+            // Пустой spaceIds — скоуп не ограничен, весь тенант (конвенция Lookup).
             var filters = new List<FilterDefinition<FunnelDocument>>
             {
                 Builders<FunnelDocument>.Filter.Eq(x => x.TenantId, tenantId)
             };
 
-            if (spaceId.HasValue)
-                filters.Add(Builders<FunnelDocument>.Filter.Eq(x => x.SpaceId, spaceId.Value));
+            if (spaceIds.Count > 0)
+                filters.Add(Builders<FunnelDocument>.Filter.In(x => x.SpaceId, spaceIds));
 
             var filter = Builders<FunnelDocument>.Filter.And(filters);
 

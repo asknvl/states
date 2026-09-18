@@ -8,8 +8,8 @@ namespace states.Services.FunnelService.Application
         Task<FunnelDto> Create(FunnelCreateDto dto, CancellationToken ct);
         Task<FunnelDto> Update(Guid funnelId, FunnelUpdateDto dto, CancellationToken ct);
         Task<Funnel> Get(Guid funnelId, CancellationToken ct);
-        Task<IReadOnlyCollection<FunnelDto>> Get(Guid tenantId, Guid? spaceId, Guid? botId, CancellationToken ct);
-        Task<IReadOnlyCollection<FunnelShortDto>> GetShort(Guid tenantId, Guid? spaceId, CancellationToken ct);
+        Task<IReadOnlyCollection<FunnelDto>> Get(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, Guid? botId, CancellationToken ct);
+        Task<IReadOnlyCollection<FunnelShortDto>> GetShort(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, CancellationToken ct);
         Task SetIsActive(Guid funnelId, bool isActive, CancellationToken ct);
         Task SetIsTranslatorOn(Guid funnelId, bool? isInputTranslatorOn, bool? isOutputTranslatorOn, CancellationToken ct);
         Task SetRecognition(Guid funnelId, RecognitionType? photoRecognition, RecognitionType? videoRecognition, RecognitionType? voiceRecognition, CancellationToken ct);
