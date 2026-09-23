@@ -6,6 +6,7 @@ namespace states.Services.FunnelService.Application
     public interface IFunnelsApplicationService
     {
         Task<FunnelDto> Create(FunnelCreateDto dto, CancellationToken ct);
+        Task<FunnelDto> Copy(Guid funnelId, FunnelCopyDto dto, CancellationToken ct);
         Task<FunnelDto> Update(Guid funnelId, FunnelUpdateDto dto, CancellationToken ct);
         Task<Funnel> Get(Guid funnelId, CancellationToken ct);
         Task<IReadOnlyCollection<FunnelDto>> Get(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, Guid? botId, CancellationToken ct);

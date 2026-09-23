@@ -2,8 +2,12 @@
 using states.Dtos.Nodes;
 using states.Exceptions;
 using states.Mongo.Documents;
+using states.Mongo.Documents.Nodes;
 using states.Mongo.Mappers;
 using states.Mongo.Repositories;
+using states.Services.TGEngineClient.Dtos;
+using states.Services.TgEngineService;
+using static states.Exceptions.Funnels.FunnelExceptions;
 
 namespace states.Services.FunnelService.Application
 {
@@ -13,6 +17,7 @@ namespace states.Services.FunnelService.Application
         private readonly IFunnelRuntimeSupervisor runtimeSupervisor;
         private readonly IFoldersRepository foldersRepository;
         private readonly ITenantTagsRepository tenantTagsRepository;
+        private readonly ITGEngineClient tgEngineClient;
         private readonly FunnelTagResolver tagResolver;
         private readonly IConfiguration configuration;
         private readonly ILogger<FunnelApplicationService> logger;
@@ -22,6 +27,7 @@ namespace states.Services.FunnelService.Application
             IFunnelRuntimeSupervisor runtimeSupervisor,
             IFoldersRepository foldersRepository,
             ITenantTagsRepository tenantTagsRepository,
+            ITGEngineClient tgEngineClient,
             FunnelTagResolver tagResolver,
             IConfiguration configuration,
             ILogger<FunnelApplicationService> logger)
@@ -30,6 +36,7 @@ namespace states.Services.FunnelService.Application
             this.runtimeSupervisor = runtimeSupervisor;
             this.foldersRepository = foldersRepository;
             this.tenantTagsRepository = tenantTagsRepository;
+            this.tgEngineClient = tgEngineClient;
             this.tagResolver = tagResolver;
             this.configuration = configuration;
             this.logger = logger;
@@ -58,6 +65,151 @@ namespace states.Services.FunnelService.Application
             await funnelsRepository.Create(funnel, ct);
             runtimeSupervisor.NotifyCreated(funnel.ToDto([]));
             return funnel.ToFunnelDto([]);
+        }
+
+        public async Task<FunnelDto> Copy(Guid funnelId, FunnelCopyDto dto, CancellationToken ct)
+        {
+            var source = await funnelsRepository.Get(funnelId);
+
+            var name = string.IsNullOrWhiteSpace(dto.Name)
+                ? $"{source.Name} (копия)"
+                : dto.Name.Trim();
+
+            var copyId = Guid.CreateVersion7();
+
+            // Порядок побочных эффектов: папки → клоны пресетов → insert воронки последним.
+            // Всё созданное до упавшего insert ссылается на ещё не существующий funnelId,
+            // нигде не всплывает и не мешает; повтор запроса создаст копию заново.
+
+            var folderMap = new Dictionary<Guid, Guid>();
+            foreach (var folder in await foldersRepository.GetAllByFunnel(source.TenantId, funnelId, ct))
+            {
+                var folderCopy = await foldersRepository.Create(
+                    source.TenantId, source.SpaceId, copyId, folder.Name, folder.Order, folder.IsHidden, ct);
+                folderMap[folder.Id] = folderCopy.Id;
+            }
+
+            // У воронок, созданных до появления папок, скрытой папки может не быть
+            // (Guid.Empty или удалена) — копии заводим свежую, как это делает Create.
+            if (!folderMap.TryGetValue(source.PresetsFolderId, out var presetsFolderId))
+            {
+                var hidden = await foldersRepository.Create(
+                    source.TenantId, source.SpaceId, copyId, name, order: 0, isHidden: true, ct);
+                presetsFolderId = hidden.Id;
+            }
+
+            // Клонируется вся библиотека пресетов воронки, не только используемые нодами.
+            // Медиа не перезаливаются: клоны ссылаются на те же файлы хранилища.
+            var refs = await tgEngineClient.GetFunnelPresetRefs(source.TenantId, funnelId, ct);
+            var presetMap = refs.ToDictionary(r => r.PresetId, _ => Guid.CreateVersion7());
+
+            if (refs.Count > 0)
+            {
+                var items = refs
+                    .Select(r => new ClonePresetItemDto(
+                        SourcePresetId: r.PresetId,
+                        NewPresetId: presetMap[r.PresetId],
+                        // Пресет из неизвестной папки (её удалили) остаётся с тем же битым
+                        // folderId, что и оригинал: копия ведёт себя ровно как источник.
+                        TargetFolderId: folderMap.TryGetValue(r.FolderId, out var mapped) ? mapped : r.FolderId))
+                    .ToList();
+
+                await tgEngineClient.ClonePresets(source.TenantId, source.SpaceId, copyId, items, ct);
+            }
+
+            var copy = BuildCopy(source, copyId, name, presetsFolderId, presetMap, out var unmappedPresetIds);
+
+            if (unmappedPresetIds.Count > 0)
+                logger.LogWarning(
+                    "Funnel {FunnelId} copy: {Count} preset reference(s) not found in the funnel library, left as-is: {PresetIds}",
+                    funnelId, unmappedPresetIds.Count, string.Join(", ", unmappedPresetIds));
+
+            foreach (var tag in source.Tags)
+                await tenantTagsRepository.RegisterUsage(source.TenantId, tag.Id, source.SpaceId, copyId);
+
+            await funnelsRepository.Create(copy, ct);
+
+            var tags = await tagResolver.Resolve(copy);
+            runtimeSupervisor.NotifyCreated(copy.ToDto(tags)); // копия неактивна — в кэш рантайма не попадёт
+            return copy.ToFunnelDto(tags);
+        }
+
+        private static FunnelDocument BuildCopy(
+            FunnelDocument source,
+            Guid copyId,
+            string name,
+            Guid presetsFolderId,
+            IReadOnlyDictionary<Guid, Guid> presetMap,
+            out IReadOnlyList<Guid> unmappedPresetIds)
+        {
+            // Глубокая копия флоу круговым маппингом документ→дто→документ: маппер покрывает
+            // все типы нод/граней/экшенов, и копия не делит мутируемые объекты с оригиналом.
+            // Внутренние id (флоу, ноды, грани, экшены, теги) сохраняются: все ссылки между
+            // ними скоупятся воронкой и валидны без ремапа. Меняются только id пресетов.
+            var flows = source.Flows.Select(f => f.ToDto().ToDocument()).ToList();
+
+            var unmapped = new List<Guid>();
+
+            Guid Remap(Guid presetId)
+            {
+                if (presetMap.TryGetValue(presetId, out var newId))
+                    return newId;
+
+                // Ссылка на пресет вне библиотеки воронки (удалён) — копия наследует
+                // её как есть, ровно как оригинал.
+                unmapped.Add(presetId);
+                return presetId;
+            }
+
+            foreach (var data in flows.SelectMany(f => f.Nodes).Select(n => n.Data))
+            {
+                switch (data)
+                {
+                    case SendPresetNodeDataDocument sendPreset:
+                        foreach (var action in sendPreset.Actions)
+                            action.PresetId = Remap(action.PresetId);
+                        foreach (var push in sendPreset.Pushes)
+                            push.PresetId = Remap(push.PresetId);
+                        break;
+
+                    case AiReplyNodeDataDocument aiReply:
+                        foreach (var push in aiReply.Pushes)
+                            push.PresetId = Remap(push.PresetId);
+                        break;
+                }
+            }
+
+            unmappedPresetIds = unmapped;
+
+            return new FunnelDocument
+            {
+                Id = copyId,
+                TenantId = source.TenantId,
+                SpaceId = source.SpaceId,
+                Name = name,
+                Description = source.Description,
+                Tags = source.Tags.Select(t => new TagDocument { Id = t.Id, Name = t.Name }).ToList(),
+                Flows = flows,
+                PresetsFolderId = presetsFolderId,
+                // Копию включают руками, когда посмотрят на неё
+                IsActive = false,
+                IsInputTranslatorOn = source.IsInputTranslatorOn,
+                IsOutputTranslatorOn = source.IsOutputTranslatorOn,
+                PhotoRecognition = source.PhotoRecognition,
+                VideoRecognition = source.VideoRecognition,
+                VoiceRecognition = source.VoiceRecognition,
+                ReadDelay = source.ReadDelay,
+                ReplyDelay = source.ReplyDelay,
+                AiRouterModelPresetId = source.AiRouterModelPresetId,
+                AiReplyModelPresetId = source.AiReplyModelPresetId,
+                AiReplyTemperature = source.AiReplyTemperature,
+                GlobalLegend = source.GlobalLegend,
+                Restrictions = source.Restrictions,
+                ResponseStyle = source.ResponseStyle,
+                Variables = source.Variables
+                    .Select(v => new VariableDocument { Id = v.Id, Macros = v.Macros, Value = v.Value })
+                    .ToList()
+            };
         }
 
         public async Task<FunnelDto> Update(Guid funnelId, FunnelUpdateDto dto, CancellationToken ct)
@@ -279,6 +431,7 @@ namespace states.Services.FunnelService.Application
         {
             RemoveOpenEdges(funnelId, flow);
             ConditionValidator.Validate(flow);
+            await MaterializeCopiedPresets(funnelId, flow, ct);
 
             var document = flow.ToDocument();
             await funnelsRepository.AddFlow(funnelId, document, ct);
@@ -290,6 +443,7 @@ namespace states.Services.FunnelService.Application
         {
             RemoveOpenEdges(funnelId, flow);
             ConditionValidator.Validate(flow);
+            await MaterializeCopiedPresets(funnelId, flow, ct);
 
             var document = flow.ToDocument();
             await funnelsRepository.UpdateFlow(funnelId, document, ct);
@@ -371,6 +525,71 @@ namespace states.Services.FunnelService.Application
             return new LookupResponseDto(funnels, flows, nodes, tags);
         }
         #endregion
+
+        // Маркеры вставки из буфера: у скопированного экшена/пуша PresetId — новый id,
+        // сгенерированный фронтом (пресета с ним ещё нет), SourcePresetId — оригинал.
+        // Клоны материализуются ДО записи флоу в Mongo: воронка может быть активной, и
+        // сохранённая раньше времени нода дала бы отправку по несуществующему пресету.
+        // Обратной записи нет: PresetId уже новый, а SourcePresetId в документ не маппится
+        // и испаряется при сохранении. Ретрай сейва безопасен: id клонов зафиксированы
+        // фронтом, повтор для tgengine — no-op (duplicate key = «уже склонировано»).
+        private async Task MaterializeCopiedPresets(Guid funnelId, Flow flow, CancellationToken ct)
+        {
+            var markers = new List<(Guid NewPresetId, Guid SourcePresetId)>();
+
+            foreach (var node in flow.Nodes)
+            {
+                switch (node.Data)
+                {
+                    case SendPresetNodeData sendPreset:
+                        CollectMarkers(sendPreset.Actions?.Select(a => (a.PresetId, a.SourcePresetId)), markers);
+                        CollectMarkers(sendPreset.Pushes?.Select(p => (p.PresetId, p.SourcePresetId)), markers);
+                        break;
+
+                    case AiReplyNodeData aiReply:
+                        CollectMarkers(aiReply.Pushes?.Select(p => (p.PresetId, p.SourcePresetId)), markers);
+                        break;
+                }
+            }
+
+            if (markers.Count == 0)
+                return;
+
+            if (markers.Any(m => m.NewPresetId == Guid.Empty || m.SourcePresetId == Guid.Empty))
+                throw new FlowValidationException("Copied action must carry non-empty presetId and sourcePresetId.");
+
+            if (markers.Any(m => m.NewPresetId == m.SourcePresetId))
+                throw new FlowValidationException("Copied action presetId must differ from sourcePresetId.");
+
+            // Точные дубли пар схлопываем (повторный сейв может прислать то же самое),
+            // а один новый id на разные источники — конфликт запроса.
+            var items = markers
+                .Distinct()
+                .Select(m => new ClonePresetItemDto(m.SourcePresetId, m.NewPresetId, TargetFolderId: null))
+                .ToList();
+
+            if (items.DistinctBy(i => i.NewPresetId).Count() != items.Count)
+                throw new FlowValidationException("Same presetId is used for different source presets.");
+
+            var funnel = await funnelsRepository.Get(funnelId);
+
+            // TargetFolderId = null — клон ложится в папку оригинала; tgengine при этом
+            // требует, чтобы источник был из этой же воронки: вставка между воронками
+            // не поддерживается, отказ придёт как TgEngineRejectedException → 400.
+            await tgEngineClient.ClonePresets(funnel.TenantId, funnel.SpaceId, funnelId, items, ct);
+
+            logger.LogInformation(
+                "Materialized {Count} copied preset(s) for funnel {FunnelId}", items.Count, funnelId);
+        }
+
+        private static void CollectMarkers(
+            IEnumerable<(Guid PresetId, Guid? SourcePresetId)>? actions,
+            List<(Guid NewPresetId, Guid SourcePresetId)> markers)
+        {
+            foreach (var (presetId, sourcePresetId) in actions ?? [])
+                if (sourcePresetId.HasValue)
+                    markers.Add((presetId, sourcePresetId.Value));
+        }
 
         // Повисшие грани (source/target указывает на несуществующую ноду) вычищаем при
         // сохранении: редактор их не отрисовывает и удалить через UI не даёт, но исправно

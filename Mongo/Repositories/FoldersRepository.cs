@@ -59,6 +59,23 @@ namespace states.Mongo.Repositories
                 .ToListAsync(ct);
         }
 
+        // Все папки воронки, включая скрытую (GetFolders её отфильтровывает) —
+        // копирование воронки переносит раскладку библиотеки целиком.
+        public async Task<IReadOnlyCollection<FolderDocument>> GetAllByFunnel(
+            Guid tenantId,
+            Guid funnelId,
+            CancellationToken ct = default)
+        {
+            var filter = Builders<FolderDocument>.Filter.And(
+                Builders<FolderDocument>.Filter.Eq(x => x.TenantId, tenantId),
+                Builders<FolderDocument>.Filter.Eq(x => x.FunnelId, funnelId));
+
+            return await collection
+                .Find(filter)
+                .SortBy(x => x.Order)
+                .ToListAsync(ct);
+        }
+
         public async Task<FolderDocument> Update(
             Guid folderId,
             string? name,

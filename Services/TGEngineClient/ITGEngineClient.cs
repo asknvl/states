@@ -47,4 +47,16 @@ public interface ITGEngineClient
         bool returnFromLastOutcoming,
         bool isImageDetailed,
         CancellationToken ct);
+
+    Task<List<PresetRefDto>> GetFunnelPresetRefs(
+        Guid tenantId,
+        Guid funnelId,
+        CancellationToken ct);
+
+    Task<ClonePresetsResultDto> ClonePresets(
+        Guid tenantId,
+        Guid targetSpaceId,
+        Guid targetFunnelId,
+        IReadOnlyList<ClonePresetItemDto> items,
+        CancellationToken ct);
 }

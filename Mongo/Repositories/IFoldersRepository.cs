@@ -19,6 +19,11 @@ namespace states.Mongo.Repositories
             Guid funnelId,
             CancellationToken ct = default);
 
+        Task<IReadOnlyCollection<FolderDocument>> GetAllByFunnel(
+            Guid tenantId,
+            Guid funnelId,
+            CancellationToken ct = default);
+
         Task<FolderDocument> Update(
             Guid folderId,
             string? name,

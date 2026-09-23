@@ -2,12 +2,16 @@
 
 namespace states.Dtos.Actions
 {
+    /// <summary>
+    /// SourcePresetId — маркер вставки из буфера, см. <see cref="SendPresetAction"/>.
+    /// </summary>
     public sealed record SendPushAction(
         Guid Id,
         TimeSpan? Delay,
-        Guid PresetId        
+        Guid PresetId,
+        Guid? SourcePresetId = null
     ) : NodeAction(
-        Id: Id,        
+        Id: Id,
         Delay: Delay
     );
 }

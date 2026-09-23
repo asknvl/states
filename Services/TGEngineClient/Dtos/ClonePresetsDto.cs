@@ -1,0 +1,24 @@
+namespace states.Services.TGEngineClient.Dtos;
+
+public sealed record ClonePresetsRequestDto(
+    Guid TenantId,
+    Guid TargetSpaceId,
+    Guid TargetFunnelId,
+    List<ClonePresetItemDto> Items);
+
+public sealed record ClonePresetItemDto(
+    Guid SourcePresetId,
+    Guid NewPresetId,
+    Guid? TargetFolderId);
+
+public sealed record ClonePresetsResultDto(
+    int Created,
+    int AlreadyExisted);
+
+public sealed record GetFunnelPresetRefsRequestDto(
+    Guid TenantId,
+    Guid FunnelId);
+
+public sealed record PresetRefDto(
+    Guid PresetId,
+    Guid FolderId);

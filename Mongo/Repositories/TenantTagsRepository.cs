@@ -90,5 +90,21 @@ namespace states.Mongo.Repositories
                 Builders<Usage>.Filter.Eq(u => u.FunnelId, funnelId));
             await collection.UpdateOneAsync(filter, update);
         }
+
+        public async Task RegisterUsage(Guid tenantId, Guid tagId, Guid spaceId, Guid funnelId)
+        {
+            var filter = Builders<TenantTag>.Filter.And(
+                Builders<TenantTag>.Filter.Eq(x => x.TenantId, tenantId),
+                Builders<TenantTag>.Filter.Eq(x => x.TagId, tagId),
+                Builders<TenantTag>.Filter.Not(
+                    Builders<TenantTag>.Filter.ElemMatch(x => x.Usages,
+                        Builders<Usage>.Filter.And(
+                            Builders<Usage>.Filter.Eq(u => u.SpaceId, spaceId),
+                            Builders<Usage>.Filter.Eq(u => u.FunnelId, funnelId)))));
+
+            // Не совпало — либо тега нет, либо usage уже записан; обе ситуации не ошибка.
+            await collection.UpdateOneAsync(filter,
+                Builders<TenantTag>.Update.Push(x => x.Usages, new Usage { SpaceId = spaceId, FunnelId = funnelId }));
+        }
     }
 }

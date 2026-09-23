@@ -38,6 +38,21 @@ namespace states.Controllers
             return Ok(result);
         }
 
+        [HttpPost("{funnelId:guid}/copy")]
+        [Produces("application/json")]
+        [SwaggerOperation(
+            Summary = "Creates a full copy of a funnel inside its space",
+            Description = "Copies flows, folders, tags, variables and settings; presets are cloned in tgengine under new ids without re-uploading media. The copy is created inactive.")]
+        [ProducesResponseType(typeof(FunnelDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> Copy([FromRoute] Guid funnelId, [FromBody] FunnelCopyDto dto, CancellationToken ct)
+        {
+            var result = await funnelsApplicationService.Copy(funnelId, dto, ct);
+            return Ok(result);
+        }
+
         [HttpPut("{funnelId:guid}")]
         [Produces("application/json")]
         [SwaggerOperation(Summary = "Updates funnel metadata")]

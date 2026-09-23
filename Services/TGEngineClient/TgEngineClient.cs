@@ -1,3 +1,4 @@
+using states.Exceptions;
 using states.Services.TGEngineClient.Dtos;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -149,12 +150,46 @@ public class TGEngineClient : ITGEngineClient
         await PostAsync("/botpresets/send", body, chatId, ct, sendPresetTimeout);
     }
 
+    // Операции уровня воронки: чата у них нет, в логи PostAsync уходит Guid.Empty.
+    public async Task<List<PresetRefDto>> GetFunnelPresetRefs(
+        Guid tenantId,
+        Guid funnelId,
+        CancellationToken ct)
+    {
+        var body = new GetFunnelPresetRefsRequestDto(tenantId, funnelId);
+
+        var response = await PostAsync("/botpresets/refs", body, Guid.Empty, ct, clientErrorsAsDomain: true);
+
+        return await response.Content.ReadFromJsonAsync<List<PresetRefDto>>(ct)
+            ?? throw new InvalidOperationException("GetFunnelPresetRefs returned null");
+    }
+
+    public async Task<ClonePresetsResultDto> ClonePresets(
+        Guid tenantId,
+        Guid targetSpaceId,
+        Guid targetFunnelId,
+        IReadOnlyList<ClonePresetItemDto> items,
+        CancellationToken ct)
+    {
+        var body = new ClonePresetsRequestDto(
+            tenantId,
+            targetSpaceId,
+            targetFunnelId,
+            items.ToList());
+
+        var response = await PostAsync("/botpresets/clone", body, Guid.Empty, ct, clientErrorsAsDomain: true);
+
+        return await response.Content.ReadFromJsonAsync<ClonePresetsResultDto>(ct)
+            ?? throw new InvalidOperationException("ClonePresets returned null");
+    }
+
     private async Task<HttpResponseMessage> PostAsync<TRequest>(
         string path,
         TRequest body,
         Guid chatId,
         CancellationToken ct,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        bool clientErrorsAsDomain = false)
     {
         HttpResponseMessage response;
 
@@ -217,6 +252,19 @@ public class TGEngineClient : ITGEngineClient
                 path, code, detail, chatId);
 
             throw new TelegramActionException(code, $"TgEngineClient {path} rejected by Telegram [{code}]: {detail}");
+        }
+
+        // Для операций с содержательными отказами (клонирование пресетов) 400/404 — не сбой,
+        // а ответ по существу: наружу уходит доменная ошибка с текстом tgengine, мидлвар
+        // states отдаст её клиенту как 400, а не 500 «Unexpected error».
+        if (clientErrorsAsDomain && status is 400 or 404)
+        {
+            var (_, detail) = await ReadProblemDetails(response, "code", ct);
+
+            logger.LogWarning(
+                "TgEngineClient {Path} rejected with {Status}: {Detail}", path, status, detail);
+
+            throw new TgEngineRejectedException($"tgengine rejected {path}: {detail}");
         }
 
         // 502/503/504 на деплое отдаёт прокси, не дотянувшись до апстрима; 5xx/408/429 самого

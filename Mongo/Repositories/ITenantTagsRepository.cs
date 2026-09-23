@@ -9,6 +9,7 @@ namespace states.Mongo.Repositories
         Task<IReadOnlyCollection<TenantTag>> GetByIds(Guid tenantId, IReadOnlyCollection<Guid> tagIds);
         Task UpdateTenantTagName(Guid tenantId, Guid tagId, string name);
         Task DecreaseTenantTagUsage(Guid tagId, Guid funnelId);
+        Task RegisterUsage(Guid tenantId, Guid tagId, Guid spaceId, Guid funnelId);
         
     }
 }
