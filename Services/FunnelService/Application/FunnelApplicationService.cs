@@ -75,6 +75,8 @@ namespace states.Services.FunnelService.Application
                 ? $"{source.Name} (копия)"
                 : dto.Name.Trim();
 
+            var description = dto.Description ?? source.Description;
+
             var copyId = Guid.CreateVersion7();
 
             // Порядок побочных эффектов: папки → клоны пресетов → insert воронки последним.
@@ -117,7 +119,7 @@ namespace states.Services.FunnelService.Application
                 await tgEngineClient.ClonePresets(source.TenantId, source.SpaceId, copyId, items, ct);
             }
 
-            var copy = BuildCopy(source, copyId, name, presetsFolderId, presetMap, out var unmappedPresetIds);
+            var copy = BuildCopy(source, copyId, name, description, presetsFolderId, presetMap, out var unmappedPresetIds);
 
             if (unmappedPresetIds.Count > 0)
                 logger.LogWarning(
@@ -138,19 +140,36 @@ namespace states.Services.FunnelService.Application
             FunnelDocument source,
             Guid copyId,
             string name,
+            string? description,
             Guid presetsFolderId,
             IReadOnlyDictionary<Guid, Guid> presetMap,
             out IReadOnlyList<Guid> unmappedPresetIds)
         {
             // Глубокая копия флоу круговым маппингом документ→дто→документ: маппер покрывает
             // все типы нод/граней/экшенов, и копия не делит мутируемые объекты с оригиналом.
-            // Внутренние id (флоу, ноды, грани, экшены, теги) сохраняются: все ссылки между
-            // ними скоупятся воронкой и валидны без ремапа. Меняются только id пресетов.
             var flows = source.Flows.Select(f => f.ToDto().ToDocument()).ToList();
+
+            // Id флоу, нод, граней и экшенов у копии свежие: лукап и внешние потребители
+            // резолвят их без воронки, и совпадение с оригиналом склеило бы сущности.
+            // Ссылки между ними (грани, ChangeFlow) переписываются по картам ниже.
+            // Id тегов не трогаем — теги тенантные.
+            var flowMap = new Dictionary<Guid, Guid>();
+            var nodeMap = new Dictionary<Guid, Guid>();
+            foreach (var flow in flows)
+            {
+                flowMap.TryAdd(flow.Id, Guid.CreateVersion7());
+                foreach (var node in flow.Nodes)
+                    nodeMap.TryAdd(node.Id, Guid.CreateVersion7());
+            }
+
+            // Ссылка за пределы воронки (удалённые флоу/нода) остаётся как есть,
+            // копия ведёт себя ровно как оригинал.
+            static Guid Map(IReadOnlyDictionary<Guid, Guid> map, Guid id) =>
+                map.TryGetValue(id, out var newId) ? newId : id;
 
             var unmapped = new List<Guid>();
 
-            Guid Remap(Guid presetId)
+            Guid RemapPreset(Guid presetId)
             {
                 if (presetMap.TryGetValue(presetId, out var newId))
                     return newId;
@@ -161,22 +180,62 @@ namespace states.Services.FunnelService.Application
                 return presetId;
             }
 
-            foreach (var data in flows.SelectMany(f => f.Nodes).Select(n => n.Data))
+            NodeDataDocument RemapData(NodeDataDocument data)
             {
                 switch (data)
                 {
                     case SendPresetNodeDataDocument sendPreset:
                         foreach (var action in sendPreset.Actions)
-                            action.PresetId = Remap(action.PresetId);
+                        {
+                            action.Id = Guid.CreateVersion7();
+                            action.PresetId = RemapPreset(action.PresetId);
+                        }
                         foreach (var push in sendPreset.Pushes)
-                            push.PresetId = Remap(push.PresetId);
-                        break;
+                        {
+                            push.Id = Guid.CreateVersion7();
+                            push.PresetId = RemapPreset(push.PresetId);
+                        }
+                        return sendPreset;
 
                     case AiReplyNodeDataDocument aiReply:
                         foreach (var push in aiReply.Pushes)
-                            push.PresetId = Remap(push.PresetId);
-                        break;
+                        {
+                            push.Id = Guid.CreateVersion7();
+                            push.PresetId = RemapPreset(push.PresetId);
+                        }
+                        return aiReply;
+
+                    case ManageTagNodeDataDocument manageTag:
+                        foreach (var action in manageTag.Actions)
+                            action.Id = Guid.CreateVersion7();
+                        return manageTag;
+
+                    case ChangeFlowNodeDataDocument changeFlow:
+                        return changeFlow with
+                        {
+                            FlowId = Map(flowMap, changeFlow.FlowId),
+                            NodeId = Map(nodeMap, changeFlow.NodeId)
+                        };
+
+                    default:
+                        return data;
                 }
+            }
+
+            foreach (var flow in flows)
+            {
+                flow.Id = flowMap[flow.Id];
+                flow.Nodes = flow.Nodes
+                    .Select(n => n with { Id = nodeMap[n.Id], Data = RemapData(n.Data) })
+                    .ToList();
+                flow.Edges = flow.Edges
+                    .Select(e => e with
+                    {
+                        Id = Guid.CreateVersion7(),
+                        Source = Map(nodeMap, e.Source),
+                        Target = Map(nodeMap, e.Target)
+                    })
+                    .ToList();
             }
 
             unmappedPresetIds = unmapped;
@@ -187,7 +246,7 @@ namespace states.Services.FunnelService.Application
                 TenantId = source.TenantId,
                 SpaceId = source.SpaceId,
                 Name = name,
-                Description = source.Description,
+                Description = description,
                 Tags = source.Tags.Select(t => new TagDocument { Id = t.Id, Name = t.Name }).ToList(),
                 Flows = flows,
                 PresetsFolderId = presetsFolderId,
