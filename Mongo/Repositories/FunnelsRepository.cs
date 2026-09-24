@@ -116,7 +116,12 @@ namespace states.Mongo.Repositories
 
             var filter = Builders<FunnelDocument>.Filter.And(filters);
 
-            return await collection.Find(filter).ToListAsync(ct);
+            // Новые сверху: Id — Guid v7 в Standard-представлении, байтовый порядок совпадает
+            // с порядком создания. Покрывается индексом (tenantId, id desc).
+            return await collection
+                .Find(filter)
+                .SortByDescending(x => x.Id)
+                .ToListAsync(ct);
         }
 
         public async Task<FunnelDocument> Get(Guid funnelId)
