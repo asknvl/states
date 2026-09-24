@@ -6,5 +6,10 @@ namespace states.Exceptions.Funnels
         public class FlowValidationException(string message) : DomainException(message)
         {
         }
+
+        /// <summary>Невалидные метаданные воронки (пустое имя) — мидлвар маппит в 400.</summary>
+        public class FunnelValidationException(string message) : DomainException(message)
+        {
+        }
     }
 }

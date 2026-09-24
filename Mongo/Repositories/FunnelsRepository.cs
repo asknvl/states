@@ -2,6 +2,7 @@
 using MongoDB.Bson.Serialization;
 using MongoDB.Driver;
 using MongoDB.Driver.Linq;
+using states.Exceptions.Funnels;
 using states.Mongo.Documents;
 using states.Services.FunnelService.Application;
 
@@ -17,16 +18,18 @@ namespace states.Mongo.Repositories
         }
 
         #region public
+        // Уникальность имени в спейсе держит индекс (tenantId, spaceId, name) с коллацией без
+        // учёта регистра; DuplicateKey здесь — только он, других уникальных индексов у воронок нет.
         public async Task Create(FunnelDocument document, CancellationToken ct)
         {
             try
             {
-
-                await collection.InsertOneAsync(document);
-
-            } catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
+                await collection.InsertOneAsync(document, cancellationToken: ct);
+            }
+            catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
             {
-                throw;
+                throw new FunnelNameConflictException(
+                    $"Funnel with name '{document.Name}' already exists in space '{document.SpaceId}'.");
             }
         }
 
@@ -37,10 +40,31 @@ namespace states.Mongo.Repositories
                 .Set(x => x.Name, name)
                 .Set(x => x.Description, description);
 
-            var result = await collection.UpdateOneAsync(filter, update, cancellationToken: ct);
+            UpdateResult result;
+            try
+            {
+                result = await collection.UpdateOneAsync(filter, update, cancellationToken: ct);
+            }
+            catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
+            {
+                throw new FunnelNameConflictException(
+                    $"Funnel with name '{name}' already exists in the space of funnel '{funnelId}'.");
+            }
 
             if (result.MatchedCount == 0)
                 throw new KeyNotFoundException($"Funnel with id '{funnelId}' was not found.");
+        }
+
+        public async Task<IReadOnlyList<string>> GetNames(Guid tenantId, Guid spaceId, CancellationToken ct)
+        {
+            var filter = Builders<FunnelDocument>.Filter.And(
+                Builders<FunnelDocument>.Filter.Eq(x => x.TenantId, tenantId),
+                Builders<FunnelDocument>.Filter.Eq(x => x.SpaceId, spaceId));
+
+            return await collection
+                .Find(filter)
+                .Project(x => x.Name)
+                .ToListAsync(ct);
         }
 
         public async Task AddFlow(Guid funnelId, FlowDocument flow, CancellationToken ct)

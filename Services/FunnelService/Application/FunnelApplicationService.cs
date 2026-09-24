@@ -46,6 +46,7 @@ namespace states.Services.FunnelService.Application
         public async Task<FunnelDto> Create(FunnelCreateDto dto, CancellationToken ct)
         {
             var funnel = dto.ToDocument();
+            funnel.Name = NormalizeName(dto.Name);
 
             funnel.AiRouterModelPresetId = configuration.GetValue<Guid>("AiDefaults:AiRouterModelPresetId");
             funnel.AiReplyModelPresetId = configuration.GetValue<Guid>("AiDefaults:AiReplyModelPresetId");
@@ -71,9 +72,12 @@ namespace states.Services.FunnelService.Application
         {
             var source = await funnelsRepository.Get(funnelId);
 
+            // Явное имя — как прислали (занято → 409 на insert). Без имени подбираем первый
+            // свободный суффикс по именам спейса; гонка между выборкой и insert не закрыта —
+            // редкость, придёт 409, запрос повторят.
             var name = string.IsNullOrWhiteSpace(dto.Name)
-                ? $"{source.Name} (копия)"
-                : dto.Name.Trim();
+                ? await PickCopyName(source, ct)
+                : NormalizeName(dto.Name);
 
             var description = dto.Description ?? source.Description;
 
@@ -272,7 +276,7 @@ namespace states.Services.FunnelService.Application
 
         public async Task<FunnelDto> Update(Guid funnelId, FunnelUpdateDto dto, CancellationToken ct)
         {
-            await funnelsRepository.UpdateMetadata(funnelId, dto.Name, dto.Description, ct);
+            await funnelsRepository.UpdateMetadata(funnelId, NormalizeName(dto.Name), dto.Description, ct);
             await RefreshCache(funnelId);
             var document = await funnelsRepository.Get(funnelId);
             return document.ToFunnelDto(await tagResolver.Resolve(document));
@@ -670,6 +674,32 @@ namespace states.Services.FunnelService.Application
                     "Removed open {EdgeType} edge {EdgeId} ({Source} -> {Target}) from flow '{FlowId}' of funnel '{FunnelId}' on save",
                     edge.GetType().Name, edge.Id, edge.Source, edge.Target, flow.Id, funnelId);
             }
+        }
+
+        // Имя пишется с Trim: уникальный индекс сравнивает строки как есть, и хвостовой
+        // пробел обошёл бы уникальность.
+        private static string NormalizeName(string? name)
+        {
+            var normalized = name?.Trim();
+            if (string.IsNullOrEmpty(normalized))
+                throw new FunnelValidationException("Funnel name must not be empty.");
+            return normalized;
+        }
+
+        // «Имя (копия)», при занятости — «Имя (копия 2)», «(копия 3)»… Сравнение без учёта
+        // регистра — как у уникального индекса имён.
+        private async Task<string> PickCopyName(FunnelDocument source, CancellationToken ct)
+        {
+            var taken = (await funnelsRepository.GetNames(source.TenantId, source.SpaceId, ct))
+                .Select(n => n.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            var baseName = $"{source.Name.Trim()} (копия";
+            var candidate = $"{baseName})";
+            for (var i = 2; taken.Contains(candidate); i++)
+                candidate = $"{baseName} {i})";
+
+            return candidate;
         }
 
         private async Task RefreshCache(Guid funnelId)

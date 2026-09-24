@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using states.Exceptions.Funnels;
 using static states.Exceptions.Funnels.FunnelExceptions;
 
 namespace states.Exceptions
@@ -66,6 +67,15 @@ namespace states.Exceptions
                     Instance = ctx.Request.Path
                 },
 
+                FunnelValidationException fnv => new ProblemDetails
+                {
+                    Type = "https://httpstatuses.com/400",
+                    Title = "Bad Request",
+                    Status = 400,
+                    Detail = fnv.Message,
+                    Instance = ctx.Request.Path
+                },
+
                 SpaceScopeValidationException sv => new ProblemDetails
                 {
                     Type = "https://httpstatuses.com/400",
@@ -81,6 +91,15 @@ namespace states.Exceptions
                     Title = "Bad Request",
                     Status = 400,
                     Detail = tr.Message,
+                    Instance = ctx.Request.Path
+                },
+
+                FunnelNameConflictException nc => new ProblemDetails
+                {
+                    Type = "https://httpstatuses.com/409",
+                    Title = "Conflict",
+                    Status = 409,
+                    Detail = nc.Message,
                     Instance = ctx.Request.Path
                 },
 

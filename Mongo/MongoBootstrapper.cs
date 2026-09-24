@@ -129,7 +129,21 @@ namespace states.Mongo
                 new CreateIndexModel<FunnelDocument>(
                     Builders<FunnelDocument>.IndexKeys
                         .Ascending(x => x.TenantId)
-                        .Descending(x => x.Id))
+                        .Descending(x => x.Id)),
+
+                // Имя воронки уникально в спейсе без учёта регистра (strength 2).
+                // Если в базе уже есть дубли, создание индекса упадёт и сервис не поднимется —
+                // перед выкаткой дубли надо переименовать.
+                new CreateIndexModel<FunnelDocument>(
+                    Builders<FunnelDocument>.IndexKeys
+                        .Ascending(x => x.TenantId)
+                        .Ascending(x => x.SpaceId)
+                        .Ascending(x => x.Name),
+                    new CreateIndexOptions
+                    {
+                        Unique = true,
+                        Collation = new Collation("en", strength: CollationStrength.Secondary)
+                    })
             };
 
             await collection.Indexes.CreateManyAsync(indexes, cancellationToken: ct);

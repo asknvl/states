@@ -7,6 +7,7 @@ namespace states.Mongo.Repositories
     {
         Task Create(FunnelDocument document, CancellationToken ct);
         Task UpdateMetadata(Guid funnelId, string name, string? description, CancellationToken ct);
+        Task<IReadOnlyList<string>> GetNames(Guid tenantId, Guid spaceId, CancellationToken ct);
 
         Task<IReadOnlyCollection<FunnelDocument>> GetFunnels(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, Guid? botId, CancellationToken ct);
         Task<FunnelDocument> Get(Guid funnelId);           
