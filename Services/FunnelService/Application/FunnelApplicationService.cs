@@ -132,7 +132,7 @@ namespace states.Services.FunnelService.Application
             await funnelsRepository.Create(copy, ct);
 
             var tags = await tagResolver.Resolve(copy);
-            runtimeSupervisor.NotifyCreated(copy.ToDto(tags)); // копия неактивна — в кэш рантайма не попадёт
+            runtimeSupervisor.NotifyCreated(copy.ToDto(tags));
             return copy.ToFunnelDto(tags);
         }
 
@@ -250,8 +250,7 @@ namespace states.Services.FunnelService.Application
                 Tags = source.Tags.Select(t => new TagDocument { Id = t.Id, Name = t.Name }).ToList(),
                 Flows = flows,
                 PresetsFolderId = presetsFolderId,
-                // Копию включают руками, когда посмотрят на неё
-                IsActive = false,
+                IsActive = source.IsActive,
                 IsInputTranslatorOn = source.IsInputTranslatorOn,
                 IsOutputTranslatorOn = source.IsOutputTranslatorOn,
                 PhotoRecognition = source.PhotoRecognition,

@@ -42,7 +42,7 @@ namespace states.Controllers
         [Produces("application/json")]
         [SwaggerOperation(
             Summary = "Creates a full copy of a funnel inside its space",
-            Description = "Copies flows, folders, tags, variables and settings; presets are cloned in tgengine under new ids without re-uploading media. The copy is created inactive.")]
+            Description = "Copies flows, folders, tags, variables and settings; presets are cloned in tgengine under new ids without re-uploading media. The copy inherits the source's active state.")]
         [ProducesResponseType(typeof(FunnelDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
