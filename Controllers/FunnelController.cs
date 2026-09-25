@@ -42,8 +42,8 @@ namespace states.Controllers
         [HttpPost("{funnelId:guid}/copy")]
         [Produces("application/json")]
         [SwaggerOperation(
-            Summary = "Creates a full copy of a funnel inside its space",
-            Description = "Copies flows, folders, tags, variables and settings; presets are cloned in tgengine under new ids without re-uploading media. The copy inherits the source's active state. Without a name the copy gets the source name with a unique «(копия N)» suffix.")]
+            Summary = "Creates a full copy of a funnel, optionally into another space of the tenant",
+            Description = "The source funnel is resolved by (tenantId, spaceId, funnelId) — a mismatch returns 404. targetSpaceId selects the space the copy is created in (defaults to the source space). Copies flows, folders, tags, variables and settings; presets are cloned in tgengine under new ids without re-uploading media. The copy inherits the source's active state. Without a name the copy gets the source name with a unique «(копия N)» suffix. Campaign conditions of a cross-space copy keep source-space campaign ids and never match in the target space.")]
         [ProducesResponseType(typeof(FunnelDto), StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -85,7 +85,7 @@ namespace states.Controllers
         [Produces("application/json")]
         [SwaggerOperation(
             Summary = "Gets funnels in the given space scope, optionally filtered by bot",
-            Description = "Non-empty spaceIds restricts the result to funnels of those spaces (access scoping); " +
+            Description = "Ordered by creation date, newest first. Non-empty spaceIds restricts the result to funnels of those spaces (access scoping); " +
                           "empty means the whole tenant. Access rights are not validated by this service — the caller " +
                           "passes the user's allowed spaces. " +
                           "The single spaceId parameter is deprecated: it is honored as a one-element scope when spaceIds is absent.")]
@@ -107,7 +107,7 @@ namespace states.Controllers
         [Produces("application/json")]
         [SwaggerOperation(
             Summary = "Gets short funnel list in the given space scope",
-            Description = "Non-empty spaceIds restricts the result to funnels of those spaces (access scoping); " +
+            Description = "Ordered by creation date, newest first. Non-empty spaceIds restricts the result to funnels of those spaces (access scoping); " +
                           "empty means the whole tenant. Access rights are not validated by this service — the caller " +
                           "passes the user's allowed spaces. " +
                           "The single spaceId parameter is deprecated: it is honored as a one-element scope when spaceIds is absent.")]

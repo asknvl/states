@@ -331,7 +331,9 @@ public static class FunnelDocumentMapper
                 Source = x.Source,
                 Target = x.Target,
                 Order = x.Order,
-                Condition = ToDocument(x.Condition),
+                // null-проходной маппинг: грань без условия (легаси) не должна ронять
+                // копирование воронки; сейв флоу такую грань всё равно режет валидатором.
+                Condition = x.Condition is null ? null : ToDocument(x.Condition),
                 Label = x.Label
             },
 
@@ -369,7 +371,9 @@ public static class FunnelDocumentMapper
                 Source: x.Source,
                 Target: x.Target,
                 Order: x.Order,
-                Condition: ToDto(x.Condition),
+                // null-проходной маппинг: легаси-грань без условия отдаём как condition: null
+                // вместо NRE на весь GET воронки; редактор покажет её незаполненной.
+                Condition: x.Condition is null ? null : ToDto(x.Condition),
                 Label: x.Label
             ),
 

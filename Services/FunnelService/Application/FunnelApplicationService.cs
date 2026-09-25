@@ -2,6 +2,8 @@
 using states.Dtos.Nodes;
 using states.Exceptions;
 using states.Mongo.Documents;
+using states.Mongo.Documents.Edges;
+using states.Mongo.Documents.Edges.Conditions;
 using states.Mongo.Documents.Nodes;
 using states.Mongo.Mappers;
 using states.Mongo.Repositories;
@@ -70,13 +72,29 @@ namespace states.Services.FunnelService.Application
 
         public async Task<FunnelDto> Copy(Guid funnelId, FunnelCopyDto dto, CancellationToken ct)
         {
+            if (dto.TenantId == Guid.Empty)
+                throw new SpaceScopeValidationException("tenantId is required.");
+            if (dto.SpaceId == Guid.Empty)
+                throw new SpaceScopeValidationException("spaceId is required.");
+            if (dto.TargetSpaceId == Guid.Empty)
+                throw new SpaceScopeValidationException("targetSpaceId must not be an empty guid.");
+
             var source = await funnelsRepository.Get(funnelId);
 
+            // Скоуп доступа: воронка ищется по (tenantId, spaceId, funnelId). Несовпадение —
+            // те же 404, что и для несуществующей: чужому тенанту нечего знать о её существовании.
+            if (source.TenantId != dto.TenantId || source.SpaceId != dto.SpaceId)
+                throw new KeyNotFoundException($"Funnel with id '{funnelId}' was not found.");
+
+            // Копия в другой спейс тенанта легальна: пресеты клонируются с целевым spaceId,
+            // а защита общих медиа при удалении в tgengine действует на весь тенант.
+            var targetSpaceId = dto.TargetSpaceId ?? source.SpaceId;
+
             // Явное имя — как прислали (занято → 409 на insert). Без имени подбираем первый
-            // свободный суффикс по именам спейса; гонка между выборкой и insert не закрыта —
-            // редкость, придёт 409, запрос повторят.
+            // свободный суффикс по именам ЦЕЛЕВОГО спейса; гонка между выборкой и insert
+            // не закрыта — редкость, придёт 409, запрос повторят.
             var name = string.IsNullOrWhiteSpace(dto.Name)
-                ? await PickCopyName(source, ct)
+                ? await PickCopyName(source, targetSpaceId, ct)
                 : NormalizeName(dto.Name);
 
             var description = dto.Description ?? source.Description;
@@ -91,7 +109,7 @@ namespace states.Services.FunnelService.Application
             foreach (var folder in await foldersRepository.GetAllByFunnel(source.TenantId, funnelId, ct))
             {
                 var folderCopy = await foldersRepository.Create(
-                    source.TenantId, source.SpaceId, copyId, folder.Name, folder.Order, folder.IsHidden, ct);
+                    source.TenantId, targetSpaceId, copyId, folder.Name, folder.Order, folder.IsHidden, ct);
                 folderMap[folder.Id] = folderCopy.Id;
             }
 
@@ -100,7 +118,7 @@ namespace states.Services.FunnelService.Application
             if (!folderMap.TryGetValue(source.PresetsFolderId, out var presetsFolderId))
             {
                 var hidden = await foldersRepository.Create(
-                    source.TenantId, source.SpaceId, copyId, name, order: 0, isHidden: true, ct);
+                    source.TenantId, targetSpaceId, copyId, name, order: 0, isHidden: true, ct);
                 presetsFolderId = hidden.Id;
             }
 
@@ -120,18 +138,29 @@ namespace states.Services.FunnelService.Application
                         TargetFolderId: folderMap.TryGetValue(r.FolderId, out var mapped) ? mapped : r.FolderId))
                     .ToList();
 
-                await tgEngineClient.ClonePresets(source.TenantId, source.SpaceId, copyId, items, ct);
+                await tgEngineClient.ClonePresets(source.TenantId, targetSpaceId, copyId, items, ct);
             }
 
-            var copy = BuildCopy(source, copyId, name, description, presetsFolderId, presetMap, out var unmappedPresetIds);
+            var copy = BuildCopy(source, copyId, targetSpaceId, name, description, presetsFolderId, presetMap, out var unmappedPresetIds);
 
             if (unmappedPresetIds.Count > 0)
                 logger.LogWarning(
                     "Funnel {FunnelId} copy: {Count} preset reference(s) not found in the funnel library, left as-is: {PresetIds}",
                     funnelId, unmappedPresetIds.Count, string.Join(", ", unmappedPresetIds));
 
+            // Кампании спейсовые, их id в другой спейс не копируются: campaign-условия
+            // вырезаются из condition-граней целиком (сами грани остаются condition-гранями).
+            if (targetSpaceId != source.SpaceId)
+            {
+                var strippedConditions = StripCampaignConditions(copy.Flows);
+                if (strippedConditions > 0)
+                    logger.LogInformation(
+                        "Funnel {FunnelId} copied to another space {TargetSpaceId}: {Count} campaign condition(s) removed (campaign ids are space-scoped)",
+                        funnelId, targetSpaceId, strippedConditions);
+            }
+
             foreach (var tag in source.Tags)
-                await tenantTagsRepository.RegisterUsage(source.TenantId, tag.Id, source.SpaceId, copyId);
+                await tenantTagsRepository.RegisterUsage(source.TenantId, tag.Id, targetSpaceId, copyId);
 
             await funnelsRepository.Create(copy, ct);
 
@@ -143,6 +172,7 @@ namespace states.Services.FunnelService.Application
         private static FunnelDocument BuildCopy(
             FunnelDocument source,
             Guid copyId,
+            Guid targetSpaceId,
             string name,
             string? description,
             Guid presetsFolderId,
@@ -248,7 +278,7 @@ namespace states.Services.FunnelService.Application
             {
                 Id = copyId,
                 TenantId = source.TenantId,
-                SpaceId = source.SpaceId,
+                SpaceId = targetSpaceId,
                 Name = name,
                 Description = description,
                 Tags = source.Tags.Select(t => new TagDocument { Id = t.Id, Name = t.Name }).ToList(),
@@ -686,11 +716,72 @@ namespace states.Services.FunnelService.Application
             return normalized;
         }
 
-        // «Имя (копия)», при занятости — «Имя (копия 2)», «(копия 3)»… Сравнение без учёта
-        // регистра — как у уникального индекса имён.
-        private async Task<string> PickCopyName(FunnelDocument source, CancellationToken ct)
+        // Вырезает campaign-условия из деревьев condition-граней; возвращает число вырезанных.
+        // Грань остаётся condition-гранью: разметка графа, Order и прочие условия сохраняются,
+        // пользователь перенацеливает её на кампании нового спейса. Опустевшие группы
+        // схлопываются; если условий не осталось вовсе, корнем становится пустая or-группа —
+        // рантайм трактует её как «никогда не совпадает» (Any по пустому списку), то есть ветка
+        // ведёт себя ровно как вело бы условие с кампаниями чужого спейса, а валидатор при
+        // первом же сохранении флоу потребует заполнить условие заново.
+        private static int StripCampaignConditions(IEnumerable<FlowDocument> flows)
         {
-            var taken = (await funnelsRepository.GetNames(source.TenantId, source.SpaceId, ct))
+            var removed = 0;
+
+            LeadConditionDocument? Prune(LeadConditionDocument condition)
+            {
+                switch (condition)
+                {
+                    case CampaignConditionDocument:
+                        removed++;
+                        return null;
+
+                    case AndGroupDocument andGroup:
+                        var andChildren = andGroup.Children
+                            .Select(Prune)
+                            .OfType<LeadConditionDocument>()
+                            .ToList();
+                        return andChildren.Count > 0
+                            ? new AndGroupDocument { Children = andChildren }
+                            : null;
+
+                    case OrGroupDocument orGroup:
+                        var orChildren = orGroup.Children
+                            .Select(Prune)
+                            .OfType<LeadConditionDocument>()
+                            .ToList();
+                        return orChildren.Count > 0
+                            ? new OrGroupDocument { Children = orChildren }
+                            : null;
+
+                    default:
+                        return condition;
+                }
+            }
+
+            foreach (var flow in flows)
+            {
+                flow.Edges = flow.Edges
+                    .Select(e => e is ConditionEdgeDocument conditionEdge
+                        ? conditionEdge with
+                        {
+                            // Легаси-грань без условия остаётся без условия — как у оригинала.
+                            Condition = conditionEdge.Condition is null
+                                ? null
+                                : Prune(conditionEdge.Condition) ?? new OrGroupDocument { Children = [] }
+                        }
+                        : e)
+                    .ToList();
+            }
+
+            return removed;
+        }
+
+        // «Имя (копия)», при занятости — «Имя (копия 2)», «(копия 3)»… Сравнение без учёта
+        // регистра — как у уникального индекса имён. Занятость проверяется в спейсе,
+        // куда создаётся копия, — при кросс-спейс копии это не спейс источника.
+        private async Task<string> PickCopyName(FunnelDocument source, Guid targetSpaceId, CancellationToken ct)
+        {
+            var taken = (await funnelsRepository.GetNames(source.TenantId, targetSpaceId, ct))
                 .Select(n => n.Trim())
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 

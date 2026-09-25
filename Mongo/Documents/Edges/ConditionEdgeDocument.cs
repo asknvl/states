@@ -10,8 +10,10 @@ namespace states.Mongo.Documents.Edges
         [BsonElement("order")]
         public int Order { get; init; }
 
+        // null — легаси-документы без условия (сохранены до/в обход валидатора);
+        // читающий код обязан это переживать, а не ронять всю воронку.
         [BsonElement("condition")]
-        public LeadConditionDocument Condition { get; init; } = default!;
+        public LeadConditionDocument? Condition { get; init; }
 
         [BsonElement("label")]
         public string? Label { get; init; }

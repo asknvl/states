@@ -12,8 +12,16 @@ namespace states.Services.LeadService.Routing;
 /// </summary>
 public static class ConditionEvaluator
 {
-    public static bool Matches(LeadCondition condition, FunnelLeadState leadState, DateTime nowUtc, ILogger logger)
+    public static bool Matches(LeadCondition? condition, FunnelLeadState leadState, DateTime nowUtc, ILogger logger)
     {
+        // Грань без условия (легаси-документы, сохранённые до валидатора) — несовпавшая:
+        // лид уходит в else-ветку, как и при любом другом битом условии.
+        if (condition is null)
+        {
+            logger.LogWarning("Condition edge has no condition, treated as non-matching");
+            return false;
+        }
+
         switch (condition)
         {
             case AndGroup group:
