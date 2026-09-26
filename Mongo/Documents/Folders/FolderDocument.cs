@@ -26,6 +26,14 @@ namespace states.Mongo.Documents.Folders
         [BsonElement("isHidden")]
         public bool IsHidden {get; set;}
 
+        // Папка-источник, из которой эта папка скопирована (импорт операторских шаблонов,
+        // копия воронки). Unique-partial индекс (tenantId, funnelId, sourceFolderId)
+        // не даёт импортировать одну папку в воронку дважды; у созданных руками папок
+        // поля нет вовсе — они под индекс не попадают.
+        [BsonElement("sourceFolderId")]
+        [BsonIgnoreIfNull]
+        public Guid? SourceFolderId { get; set; }
+
         [BsonElement("createdAt")]
         public DateTime CreatedAt { get; set; }
     }

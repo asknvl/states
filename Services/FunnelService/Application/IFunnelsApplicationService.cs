@@ -1,4 +1,5 @@
-﻿using states.Dtos.Funnels;
+﻿using states.Dtos.Folders;
+using states.Dtos.Funnels;
 using states.Dtos.Nodes;
 
 namespace states.Services.FunnelService.Application
@@ -7,6 +8,7 @@ namespace states.Services.FunnelService.Application
     {
         Task<FunnelDto> Create(FunnelCreateDto dto, CancellationToken ct);
         Task<FunnelDto> Copy(Guid funnelId, FunnelCopyDto dto, CancellationToken ct);
+        Task<ImportPresetFoldersResultDto> ImportPresetFolders(Guid funnelId, ImportPresetFoldersDto dto, CancellationToken ct);
         Task<FunnelDto> Update(Guid funnelId, FunnelUpdateDto dto, CancellationToken ct);
         Task<Funnel> Get(Guid funnelId, CancellationToken ct);
         Task<IReadOnlyCollection<FunnelDto>> Get(Guid tenantId, IReadOnlyCollection<Guid> spaceIds, Guid? botId, CancellationToken ct);

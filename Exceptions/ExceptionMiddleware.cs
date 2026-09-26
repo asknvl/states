@@ -103,6 +103,15 @@ namespace states.Exceptions
                     Instance = ctx.Request.Path
                 },
 
+                FolderImportConflictException fc => new ProblemDetails
+                {
+                    Type = "https://httpstatuses.com/409",
+                    Title = "Conflict",
+                    Status = 409,
+                    Detail = fc.Message,
+                    Instance = ctx.Request.Path
+                },
+
                 // Апп-сервисы states кидают его для отсутствующих воронок/флоу/лидов.
                 KeyNotFoundException kn => new ProblemDetails
                 {

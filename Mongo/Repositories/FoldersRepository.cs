@@ -1,4 +1,5 @@
 using MongoDB.Driver;
+using states.Exceptions.Funnels;
 using states.Mongo.Documents.Folders;
 
 namespace states.Mongo.Repositories
@@ -19,6 +20,7 @@ namespace states.Mongo.Repositories
             string name,
             int order,
             bool isHidden = false,
+            Guid? sourceFolderId = null,
             CancellationToken ct = default)
         {
             var document = new FolderDocument
@@ -30,11 +32,46 @@ namespace states.Mongo.Repositories
                 Name = name,
                 Order = order,
                 IsHidden = isHidden,
+                SourceFolderId = sourceFolderId,
                 CreatedAt = DateTime.UtcNow
             };
 
-            await collection.InsertOneAsync(document, cancellationToken: ct);
+            try
+            {
+                await collection.InsertOneAsync(document, cancellationToken: ct);
+            }
+            catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
+            {
+                // unique-partial (tenantId, funnelId, sourceFolderId): гонка конкурентных
+                // импортов одной папки — предварительная проверка её не закрывает.
+                throw new FolderImportConflictException(
+                    $"Folder '{name}' is already imported into funnel '{funnelId}'.");
+            }
+
             return document;
+        }
+
+        public async Task<IReadOnlyCollection<Guid>> GetImportedSourceIds(
+            Guid tenantId,
+            Guid funnelId,
+            IReadOnlyCollection<Guid> sourceFolderIds,
+            CancellationToken ct = default)
+        {
+            if (sourceFolderIds.Count == 0)
+                return [];
+
+            var filter = Builders<FolderDocument>.Filter.And(
+                Builders<FolderDocument>.Filter.Eq(x => x.TenantId, tenantId),
+                Builders<FolderDocument>.Filter.Eq(x => x.FunnelId, funnelId),
+                Builders<FolderDocument>.Filter.In(x => x.SourceFolderId, sourceFolderIds.Cast<Guid?>()));
+
+            var documents = await collection.Find(filter).ToListAsync(ct);
+
+            return documents
+                .Where(d => d.SourceFolderId.HasValue)
+                .Select(d => d.SourceFolderId!.Value)
+                .Distinct()
+                .ToList();
         }
 
         public async Task<IReadOnlyCollection<FolderDocument>> GetFolders(

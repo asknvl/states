@@ -11,6 +11,13 @@ namespace states.Mongo.Repositories
             string name,
             int order,
             bool isHidden,
+            Guid? sourceFolderId = null,
+            CancellationToken ct = default);
+
+        Task<IReadOnlyCollection<Guid>> GetImportedSourceIds(
+            Guid tenantId,
+            Guid funnelId,
+            IReadOnlyCollection<Guid> sourceFolderIds,
             CancellationToken ct = default);
 
         Task<IReadOnlyCollection<FolderDocument>> GetFolders(

@@ -1,4 +1,5 @@
-﻿using MongoDB.Driver;
+﻿using MongoDB.Bson;
+using MongoDB.Driver;
 using states.Mongo.Documents;
 using states.Services.FunnelService.Application;
 using states.Mongo.Documents.Folders;
@@ -241,7 +242,26 @@ namespace states.Mongo
                     Builders<FolderDocument>.IndexKeys
                         .Ascending(x => x.TenantId)
                         .Ascending(x => x.FunnelId)
-                        .Ascending(x => x.Order))
+                        .Ascending(x => x.Order)),
+
+                // Одну папку нельзя импортировать в воронку дважды. Unique + PARTIAL по
+                // $type: в индексе только папки-копии с реальным guid'ом источника.
+                // Существующие папки и обычные создания поля не имеют вовсе (BsonIgnoreIfNull)
+                // и в индекс не попадают — билд на живой коллекции не упадёт и сервис на
+                // старте не положит; $type вместо $exists дополнительно не пускает в индекс
+                // и явный sourceFolderId: null, случись он от ручной правки (ср. инцидент
+                // sparse-индекса eventId:null от 2026-08-18 — там спасал такой же partial).
+                new CreateIndexModel<FolderDocument>(
+                    Builders<FolderDocument>.IndexKeys
+                        .Ascending("tenantId")
+                        .Ascending("funnelId")
+                        .Ascending("sourceFolderId"),
+                    new CreateIndexOptions<FolderDocument>
+                    {
+                        Unique = true,
+                        PartialFilterExpression = Builders<FolderDocument>.Filter.Type("sourceFolderId", BsonType.Binary),
+                        Name = "unique_source_folder_per_funnel"
+                    })
             };
 
             await collection.Indexes.CreateManyAsync(indexes, cancellationToken: ct);

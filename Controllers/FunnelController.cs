@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using states.Dtos.Folders;
 using states.Dtos.Funnels;
 using states.Dtos.Funnels.Examples;
 using states.Dtos.Nodes;
@@ -52,6 +53,22 @@ namespace states.Controllers
         public async Task<IActionResult> Copy([FromRoute] Guid funnelId, [FromBody] FunnelCopyDto dto, CancellationToken ct)
         {
             var result = await funnelsApplicationService.Copy(funnelId, dto, ct);
+            return Ok(result);
+        }
+
+        [HttpPost("{funnelId:guid}/presets/import")]
+        [Produces("application/json")]
+        [SwaggerOperation(
+            Summary = "Imports visible preset folders from another funnel",
+            Description = "Copies the selected visible (operator template) folders of the source funnel into this funnel together with their presets; media are not re-uploaded. Empty folderIds imports all visible folders. The source funnel is resolved by (tenantId, spaceId, sourceFunnelId); the target funnel must belong to the same tenant (its space may differ). Importing the same source folder into a funnel twice returns 409.")]
+        [ProducesResponseType(typeof(ImportPresetFoldersResultDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status409Conflict)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> ImportPresetFolders([FromRoute] Guid funnelId, [FromBody] ImportPresetFoldersDto dto, CancellationToken ct)
+        {
+            var result = await funnelsApplicationService.ImportPresetFolders(funnelId, dto, ct);
             return Ok(result);
         }
 

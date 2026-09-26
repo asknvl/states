@@ -1,12 +1,16 @@
-﻿using states.Dtos.Funnels;
+﻿using states.Dtos.Folders;
+using states.Dtos.Funnels;
 using states.Dtos.Nodes;
 using states.Exceptions;
+using states.Exceptions.Funnels;
 using states.Mongo.Documents;
 using states.Mongo.Documents.Edges;
 using states.Mongo.Documents.Edges.Conditions;
 using states.Mongo.Documents.Nodes;
 using states.Mongo.Mappers;
 using states.Mongo.Repositories;
+using states.Mongo.Documents.Folders;
+using states.Services.Folders.Mapping;
 using states.Services.TGEngineClient.Dtos;
 using states.Services.TgEngineService;
 using static states.Exceptions.Funnels.FunnelExceptions;
@@ -109,7 +113,8 @@ namespace states.Services.FunnelService.Application
             foreach (var folder in await foldersRepository.GetAllByFunnel(source.TenantId, funnelId, ct))
             {
                 var folderCopy = await foldersRepository.Create(
-                    source.TenantId, targetSpaceId, copyId, folder.Name, folder.Order, folder.IsHidden, ct);
+                    source.TenantId, targetSpaceId, copyId, folder.Name, folder.Order, folder.IsHidden,
+                    sourceFolderId: folder.Id, ct: ct);
                 folderMap[folder.Id] = folderCopy.Id;
             }
 
@@ -118,7 +123,7 @@ namespace states.Services.FunnelService.Application
             if (!folderMap.TryGetValue(source.PresetsFolderId, out var presetsFolderId))
             {
                 var hidden = await foldersRepository.Create(
-                    source.TenantId, targetSpaceId, copyId, name, order: 0, isHidden: true, ct);
+                    source.TenantId, targetSpaceId, copyId, name, order: 0, isHidden: true, ct: ct);
                 presetsFolderId = hidden.Id;
             }
 
@@ -167,6 +172,134 @@ namespace states.Services.FunnelService.Application
             var tags = await tagResolver.Resolve(copy);
             runtimeSupervisor.NotifyCreated(copy.ToDto(tags));
             return copy.ToFunnelDto(tags);
+        }
+
+        public async Task<ImportPresetFoldersResultDto> ImportPresetFolders(Guid funnelId, ImportPresetFoldersDto dto, CancellationToken ct)
+        {
+            if (dto.TenantId == Guid.Empty)
+                throw new SpaceScopeValidationException("tenantId is required.");
+            if (dto.SpaceId == Guid.Empty)
+                throw new SpaceScopeValidationException("spaceId is required.");
+            if (dto.SourceFunnelId == Guid.Empty)
+                throw new SpaceScopeValidationException("sourceFunnelId is required.");
+
+            var target = await funnelsRepository.Get(funnelId);
+            if (target.TenantId != dto.TenantId)
+                throw new KeyNotFoundException($"Funnel with id '{funnelId}' was not found.");
+
+            // Скоуп источника — как у копии воронки: несовпадение тенанта/спейса
+            // неотличимо от несуществующей воронки.
+            var sourceFunnel = await funnelsRepository.Get(dto.SourceFunnelId);
+            if (sourceFunnel.TenantId != dto.TenantId || sourceFunnel.SpaceId != dto.SpaceId)
+                throw new KeyNotFoundException($"Funnel with id '{dto.SourceFunnelId}' was not found.");
+
+            // Импортируются только видимые папки — операторские шаблоны. Скрытая папка
+            // воронки — системная, её содержимое переносит только копирование воронки целиком.
+            var visibleFolders = (await foldersRepository.GetAllByFunnel(sourceFunnel.TenantId, sourceFunnel.Id, ct))
+                .Where(f => !f.IsHidden)
+                .ToList();
+
+            List<FolderDocument> selected;
+            if (dto.FolderIds is { Count: > 0 })
+            {
+                var requested = dto.FolderIds.Distinct().ToList();
+                var byId = visibleFolders.ToDictionary(f => f.Id);
+
+                var missing = requested.Where(id => !byId.ContainsKey(id)).ToList();
+                if (missing.Count > 0)
+                    throw new KeyNotFoundException(
+                        $"Folder(s) not found among visible folders of funnel '{sourceFunnel.Id}': {string.Join(", ", missing)}.");
+
+                selected = requested.Select(id => byId[id]).ToList();
+            }
+            else
+            {
+                selected = visibleFolders;
+            }
+
+            if (selected.Count == 0)
+                throw new FunnelValidationException(
+                    $"Funnel '{sourceFunnel.Id}' has no visible preset folders to import.");
+
+            // Дружелюбный 409 со списком имён до каких-либо созданий; гонку конкурентных
+            // импортов той же папки закрывает unique-индекс sourceFolderId на insert.
+            var alreadyImported = await foldersRepository.GetImportedSourceIds(
+                target.TenantId, target.Id, selected.Select(f => f.Id).ToList(), ct);
+
+            if (alreadyImported.Count > 0)
+            {
+                var names = selected
+                    .Where(f => alreadyImported.Contains(f.Id))
+                    .Select(f => $"'{f.Name}'");
+                throw new FolderImportConflictException(
+                    $"Folder(s) already imported into funnel '{target.Id}': {string.Join(", ", names)}.");
+            }
+
+            // Импортированные папки — в конец списка целевой воронки, с сохранением
+            // относительного порядка источника (шаг 1000 — как в Reorder).
+            var nextOrder = (await foldersRepository.GetAllByFunnel(target.TenantId, target.Id, ct))
+                .Select(f => f.Order)
+                .DefaultIfEmpty(0)
+                .Max();
+
+            var createdFolders = new List<FolderDocument>();
+
+            try
+            {
+                var folderMap = new Dictionary<Guid, Guid>();
+                foreach (var folder in selected)
+                {
+                    nextOrder += 1000;
+                    var folderCopy = await foldersRepository.Create(
+                        target.TenantId, target.SpaceId, target.Id, folder.Name, nextOrder,
+                        isHidden: false, sourceFolderId: folder.Id, ct: ct);
+                    createdFolders.Add(folderCopy);
+                    folderMap[folder.Id] = folderCopy.Id;
+                }
+
+                // Пресеты выбранных папок; медиа не перезаливаются. Спейс целевой воронки
+                // может отличаться от спейса источника — клон в tgengine это поддерживает.
+                var refs = await tgEngineClient.GetFunnelPresetRefs(sourceFunnel.TenantId, sourceFunnel.Id, ct);
+                var items = refs
+                    .Where(r => folderMap.ContainsKey(r.FolderId))
+                    .Select(r => new ClonePresetItemDto(
+                        SourcePresetId: r.PresetId,
+                        NewPresetId: Guid.CreateVersion7(),
+                        TargetFolderId: folderMap[r.FolderId]))
+                    .ToList();
+
+                if (items.Count > 0)
+                    await tgEngineClient.ClonePresets(target.TenantId, target.SpaceId, target.Id, items, ct);
+
+                logger.LogInformation(
+                    "Imported {Folders} preset folder(s), {Presets} preset(s) from funnel {SourceFunnelId} into funnel {TargetFunnelId}",
+                    createdFolders.Count, items.Count, sourceFunnel.Id, target.Id);
+
+                return new ImportPresetFoldersResultDto(
+                    createdFolders.Select(f => f.ToDto()).ToList(),
+                    items.Count);
+            }
+            catch
+            {
+                // Компенсация: целевая воронка живая — пустые папки сорвавшегося импорта
+                // были бы видимы, а ретрай упирался бы в unique-индекс. Удаляем созданное;
+                // токен запроса не используем — компенсация должна отработать и при обрыве.
+                foreach (var created in createdFolders)
+                {
+                    try
+                    {
+                        await foldersRepository.Delete(created.Id, CancellationToken.None);
+                    }
+                    catch (Exception cleanupEx)
+                    {
+                        logger.LogError(cleanupEx,
+                            "Failed to delete folder {FolderId} while rolling back preset folder import into funnel {FunnelId}",
+                            created.Id, target.Id);
+                    }
+                }
+
+                throw;
+            }
         }
 
         private static FunnelDocument BuildCopy(

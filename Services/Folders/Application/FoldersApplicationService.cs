@@ -11,7 +11,7 @@ namespace states.Services.Folders.Application
         {
             var document = await foldersRepository.Create(
                 dto.TenantId, dto.SpaceId, dto.FunnelId, dto.Name, dto.Order,
-                isHidden: false, ct);
+                isHidden: false, ct: ct);
             return document.ToDto();
         }
 
