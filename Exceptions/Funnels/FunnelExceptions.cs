@@ -11,5 +11,10 @@ namespace states.Exceptions.Funnels
         public class FunnelValidationException(string message) : DomainException(message)
         {
         }
+
+        /// <summary>Невалидная операция над папкой пресетов (удаление скрытой) — мидлвар маппит в 400.</summary>
+        public class FolderValidationException(string message) : DomainException(message)
+        {
+        }
     }
 }

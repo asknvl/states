@@ -20,6 +20,10 @@ namespace states.Mongo.Repositories
             IReadOnlyCollection<Guid> sourceFolderIds,
             CancellationToken ct = default);
 
+        Task<FolderDocument?> GetById(
+            Guid folderId,
+            CancellationToken ct = default);
+
         Task<IReadOnlyCollection<FolderDocument>> GetFolders(
             Guid tenantId,
             Guid? spaceId,

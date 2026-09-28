@@ -183,6 +183,20 @@ public class TGEngineClient : ITGEngineClient
             ?? throw new InvalidOperationException("ClonePresets returned null");
     }
 
+    public async Task<DeletePresetsByFolderResultDto> DeletePresetsByFolder(
+        Guid tenantId,
+        Guid funnelId,
+        Guid folderId,
+        CancellationToken ct)
+    {
+        var body = new DeletePresetsByFolderRequestDto(tenantId, funnelId, folderId);
+
+        var response = await PostAsync("/botpresets/delete-by-folder", body, Guid.Empty, ct, clientErrorsAsDomain: true);
+
+        return await response.Content.ReadFromJsonAsync<DeletePresetsByFolderResultDto>(ct)
+            ?? throw new InvalidOperationException("DeletePresetsByFolder returned null");
+    }
+
     private async Task<HttpResponseMessage> PostAsync<TRequest>(
         string path,
         TRequest body,

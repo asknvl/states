@@ -94,12 +94,27 @@ namespace states.Services.FunnelService.Application
             // а защита общих медиа при удалении в tgengine действует на весь тенант.
             var targetSpaceId = dto.TargetSpaceId ?? source.SpaceId;
 
-            // Явное имя — как прислали (занято → 409 на insert). Без имени подбираем первый
-            // свободный суффикс по именам ЦЕЛЕВОГО спейса; гонка между выборкой и insert
-            // не закрыта — редкость, придёт 409, запрос повторят.
-            var name = string.IsNullOrWhiteSpace(dto.Name)
-                ? await PickCopyName(source, targetSpaceId, ct)
-                : NormalizeName(dto.Name);
+            // Имена ЦЕЛЕВОГО спейса, без учёта регистра — как у уникального индекса. Занятое
+            // явное имя — 409 до побочных эффектов: на insert он пришёл бы после папок и клонов
+            // пресетов, а осиротевшие клоны навсегда держат файлы в S3 (занятость файлов
+            // tgengine считает по тенанту). Без имени — первый свободный суффикс. Гонка между
+            // выборкой и insert не закрыта — редкость, insert остаётся арбитром (тот же 409).
+            var takenNames = (await funnelsRepository.GetNames(source.TenantId, targetSpaceId, ct))
+                .Select(n => n.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            string name;
+            if (string.IsNullOrWhiteSpace(dto.Name))
+            {
+                name = PickCopyName(source.Name, takenNames);
+            }
+            else
+            {
+                name = NormalizeName(dto.Name);
+                if (takenNames.Contains(name))
+                    throw new FunnelNameConflictException(
+                        $"Funnel with name '{name}' already exists in space '{targetSpaceId}'.");
+            }
 
             var description = dto.Description ?? source.Description;
 
@@ -909,18 +924,13 @@ namespace states.Services.FunnelService.Application
             return removed;
         }
 
-        // «Имя (копия)», при занятости — «Имя (копия 2)», «(копия 3)»… Сравнение без учёта
-        // регистра — как у уникального индекса имён. Занятость проверяется в спейсе,
-        // куда создаётся копия, — при кросс-спейс копии это не спейс источника.
-        private async Task<string> PickCopyName(FunnelDocument source, Guid targetSpaceId, CancellationToken ct)
+        // «Имя (копия)», при занятости — «Имя (копия 2)», «(копия 3)»… takenNames — имена
+        // спейса, куда создаётся копия (при кросс-спейс копии это не спейс источника).
+        private static string PickCopyName(string sourceName, IReadOnlySet<string> takenNames)
         {
-            var taken = (await funnelsRepository.GetNames(source.TenantId, targetSpaceId, ct))
-                .Select(n => n.Trim())
-                .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            var baseName = $"{source.Name.Trim()} (копия";
+            var baseName = $"{sourceName.Trim()} (копия";
             var candidate = $"{baseName})";
-            for (var i = 2; taken.Contains(candidate); i++)
+            for (var i = 2; takenNames.Contains(candidate); i++)
                 candidate = $"{baseName} {i})";
 
             return candidate;

@@ -22,3 +22,12 @@ public sealed record GetFunnelPresetRefsRequestDto(
 public sealed record PresetRefDto(
     Guid PresetId,
     Guid FolderId);
+
+public sealed record DeletePresetsByFolderRequestDto(
+    Guid TenantId,
+    Guid FunnelId,
+    Guid FolderId);
+
+public sealed record DeletePresetsByFolderResultDto(
+    int DeletedPresets,
+    int DeletedFiles);

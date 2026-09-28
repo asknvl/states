@@ -139,6 +139,13 @@ namespace states.Mongo.Repositories
             return result;
         }
 
+        public async Task<FolderDocument?> GetById(Guid folderId, CancellationToken ct = default)
+        {
+            return await collection
+                .Find(Builders<FolderDocument>.Filter.Eq(x => x.Id, folderId))
+                .FirstOrDefaultAsync(ct);
+        }
+
         public async Task Delete(Guid folderId, CancellationToken ct = default)
         {
             var result = await collection.DeleteOneAsync(

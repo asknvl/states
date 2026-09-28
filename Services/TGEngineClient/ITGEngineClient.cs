@@ -59,4 +59,10 @@ public interface ITGEngineClient
         Guid targetFunnelId,
         IReadOnlyList<ClonePresetItemDto> items,
         CancellationToken ct);
+
+    Task<DeletePresetsByFolderResultDto> DeletePresetsByFolder(
+        Guid tenantId,
+        Guid funnelId,
+        Guid folderId,
+        CancellationToken ct);
 }
