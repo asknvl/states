@@ -48,20 +48,18 @@ public abstract class OutboxDocument
     public long Version { get; set; }
 }
 
-public sealed class LeadStateCreatedOutboxDocument : OutboxDocument
+/// <summary>
+/// База lead.*-событий. Несёт ПОЛНУЮ проекцию лида (то, что tgengine держит в lead_infos +
+/// lead_tags) на момент Version — снимается с документа, который транзакция вернула после
+/// мутации. Потребитель применяет проекцию целиком по правилу «победила максимальная версия»,
+/// поэтому событие с меньшей версией, приехавшее позже (второй канал доставки, переклейм,
+/// интерлив реплик), можно молча отбросить — более новое уже привезло всё. Тип наследника
+/// определяет только текст системного сообщения и специфичные поля.
+/// Деплой: перед выкаткой outbox должен быть пуст — документ, созданный старым кодом, несёт
+/// только свой срез, и новый потребитель применил бы его как полную проекцию.
+/// </summary>
+public abstract class LeadStateOutboxDocument : OutboxDocument
 {
-    [BsonElement("campaignId")]
-    public Guid? CampaignId { get; set; }
-
-    [BsonElement("campaignName")]
-    public string? CampaignName { get; set; }
-
-    [BsonElement("sourceId")]
-    public string? SourceId { get; set; }
-
-    [BsonElement("sourceName")]
-    public string? SourceName { get; set; }
-
     [BsonElement("funnelId")]
     public Guid? FunnelId { get; set; }
 
@@ -78,8 +76,10 @@ public sealed class LeadStateCreatedOutboxDocument : OutboxDocument
     public Guid? NodeId { get; set; }
 
     [BsonElement("nodeLabel")]
-    public string NodeLabel { get; set; }
+    public string? NodeLabel { get; set; }
 
+    // Фактический статус документа: у заблокированного лида, перемещённого по воронке
+    // с preserveBlocked, здесь Blocked (целевой статус лежит в PreBlockStatus).
     [BsonElement("status")]
     [BsonRepresentation(BsonType.String)]
     public LeadFunnelStatus Status { get; set; }
@@ -102,6 +102,53 @@ public sealed class LeadStateCreatedOutboxDocument : OutboxDocument
     [BsonRepresentation(BsonType.String)]
     public RecognitionType VoiceRecognition { get; set; } = RecognitionType.Skip;
 
+    [BsonElement("tags")]
+    public List<TagDocument> Tags { get; set; } = [];
+
+    /// <summary>
+    /// Документ события с идентичностью и полной проекцией из состояния лида после мутации.
+    /// Специфичные поля наследника вызывающий проставляет сам.
+    /// </summary>
+    public static T FromState<T>(FunnelLeadState state) where T : LeadStateOutboxDocument, new() => new()
+    {
+        Id = Guid.CreateVersion7(),
+        CreatedAt = DateTime.UtcNow,
+        TenantId = state.TenantId,
+        SpaceId = state.SpaceId,
+        BotId = state.BotId,
+        ChatId = state.ChatId,
+        LeadId = state.LeadId,
+        Version = state.Version,
+        FunnelId = state.FunnelId,
+        FunnelName = state.FunnelName,
+        FlowId = state.FlowId,
+        FlowName = state.FlowName,
+        NodeId = state.NodeId,
+        NodeLabel = state.NodeLabel,
+        Status = state.Status,
+        IsInputTranslatorOn = state.IsInputTranslatorOn,
+        IsOutputTranslatorOn = state.IsOutputTranslatorOn,
+        PhotoRecognition = state.PhotoRecognition,
+        VideoRecognition = state.VideoRecognition,
+        VoiceRecognition = state.VoiceRecognition,
+        Tags = state.Tags ?? []
+    };
+}
+
+public sealed class LeadStateCreatedOutboxDocument : LeadStateOutboxDocument
+{
+    [BsonElement("campaignId")]
+    public Guid? CampaignId { get; set; }
+
+    [BsonElement("campaignName")]
+    public string? CampaignName { get; set; }
+
+    [BsonElement("sourceId")]
+    public string? SourceId { get; set; }
+
+    [BsonElement("sourceName")]
+    public string? SourceName { get; set; }
+
     // Начальные postback-параметры лида (обычно custom fields миграции) — едут внутри
     // created-события, а не отдельным LeadPostbackParametersChanged (см. CreateLeadState).
     [BsonElement("postbackParameters")]
@@ -111,74 +158,36 @@ public sealed class LeadStateCreatedOutboxDocument : OutboxDocument
     // происходит ровно один раз, при входе в воронку, отдельного changed-события нет.
     [BsonElement("adParameters")]
     public Dictionary<string, string> AdParameters { get; set; } = [];
-
-    // Начальные теги (перенесены миграцией) — тоже внутри created-события, а не отдельным
-    // LeadTagChanged следом: на массовой материализации второе событие на каждого
-    // тегированного лида удваивало бы волну outbox → Kafka → tgengine.
-    [BsonElement("tags")]
-    public List<TagDocument> Tags { get; set; } = [];
 }
 
-public sealed class LeadStatusChangedOutboxDocument : OutboxDocument
+public sealed class LeadStatusChangedOutboxDocument : LeadStateOutboxDocument
 {
-    [BsonElement("status")]
-    [BsonRepresentation(BsonType.String)]
-    public LeadFunnelStatus Status { get; set; }
 }
 
-public sealed class LeadFunnelPositionChangedOutboxDocument : OutboxDocument
+public sealed class LeadFunnelPositionChangedOutboxDocument : LeadStateOutboxDocument
 {
-    [BsonElement("funnelId")]
-    public Guid FunnelId { get; set; }
-
-    [BsonElement("funnelName")]
-    public string FunnelName { get; set; }
-
-    [BsonElement("flowId")]
-    public Guid FlowId { get; set; }
-
-    [BsonElement("flowName")]
-    public string FlowName { get; set; }
-
-    [BsonElement("nodeId")]
-    public Guid NodeId { get; set; }
-
-    [BsonElement("nodeLabel")]
-    public string NodeLabel { get; set; }
-
-    [BsonElement("status")]
-    [BsonRepresentation(BsonType.String)]
-    public LeadFunnelStatus Status { get; set; }
 }
 
-public sealed class LeadTagChangedOutboxDocument : OutboxDocument
+public sealed class LeadTagChangedOutboxDocument : LeadStateOutboxDocument
 {
-    //[BsonElement("funnelId")]
-    //public Guid FunnelId { get; set; }
-
-    [BsonElement("tags")]
-    public List<TagDocument> Tags { get; set; } = [];
+    // Что именно сделали с тегами — только для текста системного сообщения у потребителя;
+    // итоговый список тегов — в Tags базы.
     [BsonRepresentation(BsonType.String)]
     public TagOperation Operation { get; set; }
     public TagDocument? Tag { get; set; }
 }
 
-public sealed class LeadTranslatorChangedOutboxDocument : OutboxDocument
+public sealed class LeadTranslatorChangedOutboxDocument : LeadStateOutboxDocument
 {
-    [BsonElement("isInputTranslatorOn")]
-    public bool IsInputTranslatorOn { get; set; }
-
-    [BsonElement("isOutputTranslatorOn")]
-    public bool IsOutputTranslatorOn { get; set; }
 }
 
-public sealed class LeadPostbackParametersChangedOutboxDocument : OutboxDocument
+public sealed class LeadPostbackParametersChangedOutboxDocument : LeadStateOutboxDocument
 {
     [BsonElement("postbackParameters")]
     public Dictionary<string, string> PostbackParameters { get; set; } = [];
 }
 
-public sealed class LeadDepositChangedOutboxDocument : OutboxDocument
+public sealed class LeadDepositChangedOutboxDocument : LeadStateOutboxDocument
 {
     [BsonElement("totalDepositAmount")]
     public decimal TotalDepositAmount { get; set; }

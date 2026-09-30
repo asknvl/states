@@ -167,42 +167,20 @@ public class LeadStateRepository : ILeadStateRepository
             }
 
             await collection.InsertOneAsync(session, state, cancellationToken: ct);
-            await outbox.InsertOneAsync(session, new LeadStateCreatedOutboxDocument
-            {
-                Id = Guid.CreateVersion7(),
-                CreatedAt = DateTime.UtcNow,
-                TenantId = state.TenantId,
-                SpaceId = state.SpaceId,
-                BotId = state.BotId,
-                ChatId = state.ChatId,
-                LeadId = state.LeadId,
-                Version = state.Version,
-                CampaignId = state.CampaignId,
-                CampaignName = state.CampaignName,
-                SourceId = state.SourceId,
-                SourceName = state.SourceName,
-                FunnelId = state.FunnelId,
-                FunnelName = state.FunnelName,
-                FlowId = state.FlowId,
-                FlowName = state.FlowName,
-                NodeId = state.NodeId,
-                NodeLabel = state.NodeLabel,
-                Status = state.Status,
-                IsInputTranslatorOn = state.IsInputTranslatorOn,
-                IsOutputTranslatorOn = state.IsOutputTranslatorOn,
-                PhotoRecognition = state.PhotoRecognition,
-                VideoRecognition = state.VideoRecognition,
-                VoiceRecognition = state.VoiceRecognition,
 
-                // Начальные теги и postback-параметры едут пассажирами в created-событии, а не
-                // отдельными LeadTagChanged/LeadPostbackParametersChanged следом: при массовой
-                // материализации каждое дополнительное событие на лида кратно раздувает волну
-                // outbox → Kafka → tgengine. Раньше теги шли вторым событием с version+1 (чтобы
-                // tgengine не отбросил его по версии) — теперь и костыль с версией не нужен.
-                Tags = state.Tags,
-                PostbackParameters = state.PostbackParameters,
-                AdParameters = state.AdParameters
-            }, cancellationToken: ct);
+            // Начальные теги (в проекции базы) и postback-параметры едут пассажирами в
+            // created-событии, а не отдельными LeadTagChanged/LeadPostbackParametersChanged следом:
+            // при массовой материализации каждое дополнительное событие на лида кратно раздувает
+            // волну outbox → Kafka → tgengine.
+            var created = LeadStateOutboxDocument.FromState<LeadStateCreatedOutboxDocument>(state);
+            created.CampaignId = state.CampaignId;
+            created.CampaignName = state.CampaignName;
+            created.SourceId = state.SourceId;
+            created.SourceName = state.SourceName;
+            created.PostbackParameters = state.PostbackParameters;
+            created.AdParameters = state.AdParameters;
+
+            await outbox.InsertOneAsync(session, created, cancellationToken: ct);
         }, ct);
 
         return state;
@@ -225,18 +203,10 @@ public class LeadStateRepository : ILeadStateRepository
             if (updated is null)
                 throw new KeyNotFoundException($"Lead state Id={leadStateId} not found.");
 
-            await outbox.InsertOneAsync(session, new LeadStatusChangedOutboxDocument
-            {
-                Id = Guid.CreateVersion7(),
-                CreatedAt = DateTime.UtcNow,
-                TenantId = updated.TenantId,
-                SpaceId = updated.SpaceId,
-                BotId = updated.BotId,
-                ChatId = updated.ChatId,
-                LeadId = updated.LeadId,
-                Version = updated.Version,
-                Status = status
-            }, cancellationToken: ct);
+            await outbox.InsertOneAsync(
+                session,
+                LeadStateOutboxDocument.FromState<LeadStatusChangedOutboxDocument>(updated),
+                cancellationToken: ct);
         }, ct);
     }
 
@@ -266,18 +236,10 @@ public class LeadStateRepository : ILeadStateRepository
             if (updated is null)
                 return;
 
-            await outbox.InsertOneAsync(session, new LeadStatusChangedOutboxDocument
-            {
-                Id = Guid.CreateVersion7(),
-                CreatedAt = DateTime.UtcNow,
-                TenantId = updated.TenantId,
-                SpaceId = updated.SpaceId,
-                BotId = updated.BotId,
-                ChatId = updated.ChatId,
-                LeadId = updated.LeadId,
-                Version = updated.Version,
-                Status = updated.Status
-            }, cancellationToken: ct);
+            await outbox.InsertOneAsync(
+                session,
+                LeadStateOutboxDocument.FromState<LeadStatusChangedOutboxDocument>(updated),
+                cancellationToken: ct);
         }, ct);
     }
 
@@ -299,18 +261,10 @@ public class LeadStateRepository : ILeadStateRepository
             if (updated is null)
                 throw new KeyNotFoundException($"Lead state chatId={chatId} not found.");
 
-            await outbox.InsertOneAsync(session, new LeadStatusChangedOutboxDocument
-            {
-                Id = Guid.CreateVersion7(),
-                CreatedAt = DateTime.UtcNow,
-                TenantId = updated.TenantId,
-                SpaceId = updated.SpaceId,
-                BotId = updated.BotId,
-                ChatId = updated.ChatId,
-                LeadId = updated.LeadId,
-                Version = updated.Version,
-                Status = status
-            }, cancellationToken: ct);
+            await outbox.InsertOneAsync(
+                session,
+                LeadStateOutboxDocument.FromState<LeadStatusChangedOutboxDocument>(updated),
+                cancellationToken: ct);
         }, ct);
     }
 
@@ -426,18 +380,10 @@ public class LeadStateRepository : ILeadStateRepository
             if (updated is null)
                 return;
 
-            await outbox.InsertOneAsync(session, new LeadStatusChangedOutboxDocument
-            {
-                Id = Guid.CreateVersion7(),
-                CreatedAt = DateTime.UtcNow,
-                TenantId = updated.TenantId,
-                SpaceId = updated.SpaceId,
-                BotId = updated.BotId,
-                ChatId = updated.ChatId,
-                LeadId = updated.LeadId,
-                Version = updated.Version,
-                Status = updated.Status
-            }, cancellationToken: ct);
+            await outbox.InsertOneAsync(
+                session,
+                LeadStateOutboxDocument.FromState<LeadStatusChangedOutboxDocument>(updated),
+                cancellationToken: ct);
         }, ct);
 
         return updated;
@@ -528,25 +474,12 @@ public class LeadStateRepository : ILeadStateRepository
                 new FindOneAndUpdateOptions<FunnelLeadState> { ReturnDocument = ReturnDocument.After },
                 ct);
 
-            await outbox.InsertOneAsync(session, new LeadFunnelPositionChangedOutboxDocument
-            {
-                Id = Guid.CreateVersion7(),
-                CreatedAt = DateTime.UtcNow,
-                TenantId = updated!.TenantId,
-                SpaceId = updated.SpaceId,
-                BotId = updated.BotId,
-                ChatId = updated.ChatId,
-                LeadId = updated.LeadId,
-                Version = updated.Version,
-                FunnelId = funnelId,
-                FunnelName = funnelName,
-                FlowId = flowId,
-                FlowName = flowName,
-                NodeId = nodeId,
-                NodeLabel = nodeLabel,
-                Status = status
-
-            }, cancellationToken: ct);
+            // Проекция снимается с документа после обеих записей: у заблокированного лида
+            // (preserveBlocked) в событии уедет фактический Blocked, а не целевой статус.
+            await outbox.InsertOneAsync(
+                session,
+                LeadStateOutboxDocument.FromState<LeadFunnelPositionChangedOutboxDocument>(updated!),
+                cancellationToken: ct);
         }, ct);
     }
 
@@ -674,21 +607,11 @@ public class LeadStateRepository : ILeadStateRepository
             if (updated is null)
                 throw new KeyNotFoundException($"Lead state '{leadStateId}' not found.");
 
-            await outbox.InsertOneAsync(session, new LeadTagChangedOutboxDocument
-            {
-                Id = Guid.CreateVersion7(),
-                CreatedAt = DateTime.UtcNow,
-                TenantId = updated.TenantId,
-                SpaceId = updated.SpaceId,
-                BotId = updated.BotId,
-                ChatId = updated.ChatId,
-                LeadId = updated.LeadId,
-                Version = updated.Version,
-                //FunnelId = updated.FunnelId,
-                Tags = updated.Tags,
-                Operation = operation,
-                Tag = tagDocument,
-            }, cancellationToken: ct);
+            var tagChanged = LeadStateOutboxDocument.FromState<LeadTagChangedOutboxDocument>(updated);
+            tagChanged.Operation = operation;
+            tagChanged.Tag = tagDocument;
+
+            await outbox.InsertOneAsync(session, tagChanged, cancellationToken: ct);
         }, ct);
     }
 
@@ -710,21 +633,11 @@ public class LeadStateRepository : ILeadStateRepository
             if (updated is null)
                 throw new KeyNotFoundException($"Lead state '{leadStateId}' not found.");
 
-            await outbox.InsertOneAsync(session, new LeadTagChangedOutboxDocument
-            {
-                Id = Guid.CreateVersion7(),
-                CreatedAt = DateTime.UtcNow,
-                TenantId = updated.TenantId,
-                SpaceId = updated.SpaceId,
-                BotId = updated.BotId,
-                ChatId = updated.ChatId,
-                LeadId = updated.LeadId,
-                Version = updated.Version,
-                //FunnelId = updated.FunnelId,
-                Tags = updated.Tags ?? [],
-                Operation = TagOperation.Manual,
-                Tag = null
-            }, cancellationToken: ct);
+            var tagsSaved = LeadStateOutboxDocument.FromState<LeadTagChangedOutboxDocument>(updated);
+            tagsSaved.Operation = TagOperation.Manual;
+            tagsSaved.Tag = null;
+
+            await outbox.InsertOneAsync(session, tagsSaved, cancellationToken: ct);
         }, ct);
     }
 
@@ -762,18 +675,10 @@ public class LeadStateRepository : ILeadStateRepository
                 if (updated is null)
                     continue;
 
-                await outbox.InsertOneAsync(session, new LeadPostbackParametersChangedOutboxDocument
-                {
-                    Id = Guid.CreateVersion7(),
-                    CreatedAt = DateTime.UtcNow,
-                    TenantId = updated.TenantId,
-                    SpaceId = updated.SpaceId,
-                    BotId = updated.BotId,
-                    ChatId = updated.ChatId,
-                    LeadId = updated.LeadId,
-                    Version = updated.Version,
-                    PostbackParameters = updated.PostbackParameters
-                }, cancellationToken: ct);
+                var parametersChanged = LeadStateOutboxDocument.FromState<LeadPostbackParametersChangedOutboxDocument>(updated);
+                parametersChanged.PostbackParameters = updated.PostbackParameters;
+
+                await outbox.InsertOneAsync(session, parametersChanged, cancellationToken: ct);
             }
         }, ct);
     }
@@ -817,22 +722,14 @@ public class LeadStateRepository : ILeadStateRepository
                 if (updated is null)
                     continue;
 
-                await outbox.InsertOneAsync(session, new LeadDepositChangedOutboxDocument
-                {
-                    Id = Guid.CreateVersion7(),
-                    CreatedAt = DateTime.UtcNow,
-                    TenantId = updated.TenantId,
-                    SpaceId = updated.SpaceId,
-                    BotId = updated.BotId,
-                    ChatId = updated.ChatId,
-                    LeadId = updated.LeadId,
-                    Version = updated.Version,
-                    TotalDepositAmount = updated.TotalDepositAmount,
-                    FirstDepositAmount = updated.FirstDepositAmount,
-                    LastDepositAmount = updated.LastDepositAmount,
-                    DepositCount = updated.DepositCount,
-                    CurrencyCode = updated.CurrencyCode
-                }, cancellationToken: ct);
+                var depositChanged = LeadStateOutboxDocument.FromState<LeadDepositChangedOutboxDocument>(updated);
+                depositChanged.TotalDepositAmount = updated.TotalDepositAmount;
+                depositChanged.FirstDepositAmount = updated.FirstDepositAmount;
+                depositChanged.LastDepositAmount = updated.LastDepositAmount;
+                depositChanged.DepositCount = updated.DepositCount;
+                depositChanged.CurrencyCode = updated.CurrencyCode;
+
+                await outbox.InsertOneAsync(session, depositChanged, cancellationToken: ct);
             }
 
             return (int?)deposits.Count;
@@ -923,19 +820,10 @@ public class LeadStateRepository : ILeadStateRepository
 
             if (updated is null) throw new KeyNotFoundException($"Lead state '{leadStateId}' not found.");
 
-            await outbox.InsertOneAsync(session, new LeadTranslatorChangedOutboxDocument
-            {
-                Id = Guid.CreateVersion7(),
-                CreatedAt = DateTime.UtcNow,
-                TenantId = updated.TenantId,
-                SpaceId = updated.SpaceId,
-                BotId = updated.BotId,
-                ChatId = updated.ChatId,
-                LeadId = updated.LeadId,
-                Version = updated.Version,
-                IsInputTranslatorOn = updated.IsInputTranslatorOn,
-                IsOutputTranslatorOn = updated.IsOutputTranslatorOn
-            }, cancellationToken: ct);
+            await outbox.InsertOneAsync(
+                session,
+                LeadStateOutboxDocument.FromState<LeadTranslatorChangedOutboxDocument>(updated),
+                cancellationToken: ct);
         }, ct);
     }
 

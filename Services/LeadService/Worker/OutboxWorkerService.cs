@@ -54,149 +54,122 @@ public sealed class OutboxWorkerService(
 
     private async Task Process(OutboxDocument doc, CancellationToken ct)
     {
-
-        LeadStateChangeEventPayloadBase payload = null;
-
         try
         {
             switch (doc)
             {
                 case LeadStateCreatedOutboxDocument created:
 
-                    var scp = new LeadStateCreatedPayload(
+                    var scp = WithProjection(new LeadStateCreatedPayload(
                             TenantId: created.TenantId,
                             SpaceId: created.SpaceId,
                             BotId: created.BotId,
                             ChatId: created.ChatId,
                             LeadId: created.LeadId,
+                            Version: created.Version,
                             CampaignId: created.CampaignId,
                             CampaignName: created.CampaignName,
                             SourceId: created.SourceId,
                             SourceName: created.SourceName,
-                            FunnelId: created.FunnelId,
-                            FunnelName: created.FunnelName,
-                            FlowId: created.FlowId,
-                            FlowName: created.FlowName,
-                            NodeId: created.NodeId,
-                            NodeLabel: created.NodeLabel,
-                            Status: created.Status,
-                            IsInputTranslatorOn: created.IsInputTranslatorOn,
-                            IsOutputTranslatorOn: created.IsOutputTranslatorOn,
-                            PhotoRecognition: created.PhotoRecognition,
-                            VideoRecognition: created.VideoRecognition,
-                            VoiceRecognition: created.VoiceRecognition,
-                            Version: created.Version,
                             PostbackParameters: created.PostbackParameters is { Count: > 0 }
                                 ? created.PostbackParameters
                                 : null,
-                            Tags: created.Tags is { Count: > 0 }
-                                ? created.Tags.Select(t => t.ToDto()).ToList()
-                                : null,
                             AdParameters: created.AdParameters is { Count: > 0 }
                                 ? created.AdParameters
-                                : null);
+                                : null),
+                        created);
 
                     await eventService.Publish(new LeadStateCreatedEvent(scp), ct);
-
                     break;
 
                 case LeadStatusChangedOutboxDocument status:
 
-                    var lsp = new LeadStatusChangedPayload(
-                        status.TenantId,
-                        status.SpaceId,
-                        status.BotId,
-                        status.ChatId,
-                        status.LeadId,
-                        status.Status,
-                        status.Version);
+                    var lsp = WithProjection(new LeadStatusChangedPayload(
+                            status.TenantId,
+                            status.SpaceId,
+                            status.BotId,
+                            status.ChatId,
+                            status.LeadId,
+                            status.Version),
+                        status);
 
                     await eventService.Publish(new LeadStatusChangedEvent(lsp), ct);
-
                     break;
 
                 case LeadFunnelPositionChangedOutboxDocument position:
 
-                    var nodeLabel = ResolveNodeLabel(position.FunnelId, position.FlowId, position.NodeId);
-
-                    var lnp = new LeadFunnelPositionChangedPayload(
-                            TenantId: position.TenantId,
-                            SpaceId: position.SpaceId,
-                            BotId: position.BotId,
-                            ChatId: position.ChatId,
-                            LeadId: position.LeadId,
-                            FunnelId: position.FunnelId,
-                            FunnelName: position.FunnelName,
-                            FlowId: position.FlowId,
-                            FlowName: position.FlowName,
-                            NodeId: position.NodeId,
-                            NodeLabel: position.NodeLabel,
-                            Status: position.Status,
-                            Version: position.Version
-                        );
+                    var lnp = WithProjection(new LeadFunnelPositionChangedPayload(
+                            position.TenantId,
+                            position.SpaceId,
+                            position.BotId,
+                            position.ChatId,
+                            position.LeadId,
+                            position.Version),
+                        position);
 
                     await eventService.Publish(new LeadFunnelPositionChangedEvent(lnp), ct);
                     break;
 
                 case LeadTagChangedOutboxDocument tags:
 
-                    var ltc = new LeadTagsChangedPayload(
-                        TenantId: tags.TenantId,
-                        SpaceId: tags.SpaceId,
-                        BotId: tags.BotId,
-                        ChatId: tags.ChatId,
-                        LeadId: tags.LeadId,
-                        Tags: tags.Tags.Select(t => t.ToDto()).ToList(),
-                        Operation: tags.Operation,
-                        Tag: tags.Tag.ToDto(),
-                        Version: tags.Version);
+                    var ltc = WithProjection(new LeadTagsChangedPayload(
+                            TenantId: tags.TenantId,
+                            SpaceId: tags.SpaceId,
+                            BotId: tags.BotId,
+                            ChatId: tags.ChatId,
+                            LeadId: tags.LeadId,
+                            Version: tags.Version,
+                            Operation: tags.Operation,
+                            Tag: tags.Tag?.ToDto()),
+                        tags);
 
                     await eventService.Publish(new LeadTagChangedEvent(ltc), ct);
                     break;
 
                 case LeadTranslatorChangedOutboxDocument translator:
 
-                    var ltr = new LeadTranslatorChangedPayload(
-                        TenantId: translator.TenantId,
-                        SpaceId: translator.SpaceId,
-                        BotId: translator.BotId,
-                        ChatId: translator.ChatId,
-                        LeadId: translator.LeadId,
-                        IsInputTranslatorOn: translator.IsInputTranslatorOn,
-                        IsOutputTranslatorOn: translator.IsOutputTranslatorOn,
-                        Version: translator.Version);
+                    var ltr = WithProjection(new LeadTranslatorChangedPayload(
+                            translator.TenantId,
+                            translator.SpaceId,
+                            translator.BotId,
+                            translator.ChatId,
+                            translator.LeadId,
+                            translator.Version),
+                        translator);
 
                     await eventService.Publish(new LeadTranslatorChangedEvent(ltr), ct);
                     break;
 
                 case LeadPostbackParametersChangedOutboxDocument postbackParameters:
 
-                    var lpp = new LeadPostbackParametersChangedPayload(
-                        TenantId: postbackParameters.TenantId,
-                        SpaceId: postbackParameters.SpaceId,
-                        BotId: postbackParameters.BotId,
-                        ChatId: postbackParameters.ChatId,
-                        LeadId: postbackParameters.LeadId,
-                        PostbackParameters: postbackParameters.PostbackParameters,
-                        Version: postbackParameters.Version);
+                    var lpp = WithProjection(new LeadPostbackParametersChangedPayload(
+                            TenantId: postbackParameters.TenantId,
+                            SpaceId: postbackParameters.SpaceId,
+                            BotId: postbackParameters.BotId,
+                            ChatId: postbackParameters.ChatId,
+                            LeadId: postbackParameters.LeadId,
+                            PostbackParameters: postbackParameters.PostbackParameters,
+                            Version: postbackParameters.Version),
+                        postbackParameters);
 
                     await eventService.Publish(new LeadPostbackParametersChangedEvent(lpp), ct);
                     break;
 
                 case LeadDepositChangedOutboxDocument deposit:
 
-                    var ldc = new LeadDepositChangedPayload(
-                        TenantId: deposit.TenantId,
-                        SpaceId: deposit.SpaceId,
-                        BotId: deposit.BotId,
-                        ChatId: deposit.ChatId,
-                        LeadId: deposit.LeadId,
-                        TotalDepositAmount: deposit.TotalDepositAmount,
-                        FirstDepositAmount: deposit.FirstDepositAmount,
-                        LastDepositAmount: deposit.LastDepositAmount,
-                        DepositCount: deposit.DepositCount,
-                        CurrencyCode: deposit.CurrencyCode,
-                        Version: deposit.Version);
+                    var ldc = WithProjection(new LeadDepositChangedPayload(
+                            TenantId: deposit.TenantId,
+                            SpaceId: deposit.SpaceId,
+                            BotId: deposit.BotId,
+                            ChatId: deposit.ChatId,
+                            LeadId: deposit.LeadId,
+                            TotalDepositAmount: deposit.TotalDepositAmount,
+                            FirstDepositAmount: deposit.FirstDepositAmount,
+                            LastDepositAmount: deposit.LastDepositAmount,
+                            DepositCount: deposit.DepositCount,
+                            CurrencyCode: deposit.CurrencyCode,
+                            Version: deposit.Version),
+                        deposit);
 
                     await eventService.Publish(new LeadDepositChangedEvent(ldc), ct);
                     break;
@@ -224,6 +197,26 @@ public sealed class OutboxWorkerService(
         {
             logger.LogError(ex, "Failed to process outbox document {Id}, will retry on next claim", doc.Id);
         }
+    }
+
+    // Полная проекция лида едет в каждом lead.*-событии — из документа в payload одним местом.
+    private static T WithProjection<T>(T payload, LeadStateOutboxDocument doc)
+        where T : LeadStateChangeEventPayloadBase
+    {
+        payload.FunnelId = doc.FunnelId;
+        payload.FunnelName = doc.FunnelName;
+        payload.FlowId = doc.FlowId;
+        payload.FlowName = doc.FlowName;
+        payload.NodeId = doc.NodeId;
+        payload.NodeLabel = doc.NodeLabel;
+        payload.Status = doc.Status;
+        payload.IsInputTranslatorOn = doc.IsInputTranslatorOn;
+        payload.IsOutputTranslatorOn = doc.IsOutputTranslatorOn;
+        payload.PhotoRecognition = doc.PhotoRecognition;
+        payload.VideoRecognition = doc.VideoRecognition;
+        payload.VoiceRecognition = doc.VoiceRecognition;
+        payload.Tags = doc.Tags.Select(t => t.ToDto()!).ToList();
+        return payload;
     }
 
     private string? ResolveNodeLabel(Guid funnelId, Guid flowId, Guid nodeId)

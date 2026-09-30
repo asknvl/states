@@ -1,13 +1,12 @@
 namespace states.Services.Events.Producer.Payloads.LeadState
 {
+    /// <summary>Переключение переводчика; флаги — в проекции базы.</summary>
     public record LeadTranslatorChangedPayload(
         Guid TenantId,
         Guid SpaceId,
         Guid BotId,
         Guid ChatId,
         string LeadId,
-        bool IsInputTranslatorOn,
-        bool IsOutputTranslatorOn,
         long Version
     ) : LeadStateChangeEventPayloadBase(
             TenantId: TenantId,
