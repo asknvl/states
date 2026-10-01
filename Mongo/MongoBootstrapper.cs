@@ -225,7 +225,13 @@ namespace states.Mongo
                 // забирается сразу, без in-memory сортировки бэклога
                 new CreateIndexModel<OutboxDocument>(
                     Builders<OutboxDocument>.IndexKeys
-                        .Ascending(x => x.CreatedAt))
+                        .Ascending(x => x.CreatedAt)),
+
+                // HasOlderLeadState: «есть ли у чата более раннее событие» перед каждой публикацией
+                new CreateIndexModel<OutboxDocument>(
+                    Builders<OutboxDocument>.IndexKeys
+                        .Ascending(x => x.ChatId)
+                        .Ascending(x => x.Version))
             };
 
             await collection.Indexes.CreateManyAsync(indexes, cancellationToken: ct);

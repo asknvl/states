@@ -10,5 +10,17 @@ public interface IOutboxRepository
     /// </summary>
     Task<bool> TryAdd(OutboxDocument document, CancellationToken ct);
     Task<OutboxDocument?> TakeNext(TimeSpan claimTimeout, CancellationToken ct);
+
+    /// <summary>
+    /// Лежит ли в очереди более раннее lead-событие того же чата (version меньше). Пока лежит,
+    /// текущее публиковать нельзя — иначе события одного лида уйдут в Kafka не по порядку.
+    /// </summary>
+    Task<bool> HasOlderLeadState(Guid chatId, long version, CancellationToken ct);
+
+    /// <summary>
+    /// Возвращает захваченный документ в очередь: снова взять его можно будет через delay.
+    /// </summary>
+    Task Defer(Guid id, TimeSpan claimTimeout, TimeSpan delay, CancellationToken ct);
+
     Task Delete(Guid id, CancellationToken ct);
 }

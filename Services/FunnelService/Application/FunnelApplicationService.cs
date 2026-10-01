@@ -579,7 +579,7 @@ namespace states.Services.FunnelService.Application
                 funnel.TenantId,
                 funnel.SpaceId,
                 funnelId,
-                name.Trim());
+                NormalizeTagName(name));
 
             var tags = await funnelsRepository.AddTag(funnelId, tagId, ct);
             await RefreshCache(funnelId);
@@ -598,11 +598,12 @@ namespace states.Services.FunnelService.Application
 
         public async Task<IReadOnlyList<Tag>> UpdateTag(Guid funnelId, Guid tagId, string name, CancellationToken ct)
         {
+            var normalizedName = NormalizeTagName(name);
             var funnel = await funnelsRepository.Get(funnelId);
             if (funnel.Tags.All(t => t.Id != tagId))
                 throw new KeyNotFoundException($"Tag with id '{tagId}' was not found in funnel '{funnelId}'.");
 
-            await tenantTagsRepository.UpdateTenantTagName(funnel.TenantId, tagId, name.Trim());
+            await tenantTagsRepository.UpdateTenantTagName(funnel.TenantId, tagId, normalizedName);
 
             // Тег общий, а в кэше имена материализованы — пересобираем кэш каждой воронки,
             // где тег используется, иначе воркер продолжит писать лидам старое имя.
@@ -861,6 +862,19 @@ namespace states.Services.FunnelService.Application
             var normalized = name?.Trim();
             if (string.IsNullOrEmpty(normalized))
                 throw new FunnelValidationException("Funnel name must not be empty.");
+            return normalized;
+        }
+
+        private const int TagNameMaxLength = 64;
+
+        // Длина проверяется после Trim — в базу пишется именно обрезанное имя.
+        private static string NormalizeTagName(string? name)
+        {
+            var normalized = name?.Trim();
+            if (string.IsNullOrEmpty(normalized))
+                throw new FunnelValidationException("Tag name must not be empty.");
+            if (normalized.Length > TagNameMaxLength)
+                throw new FunnelValidationException($"Tag name must not exceed {TagNameMaxLength} characters.");
             return normalized;
         }
 

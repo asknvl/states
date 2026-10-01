@@ -7,7 +7,7 @@ namespace states.Exceptions.Funnels
         {
         }
 
-        /// <summary>Невалидные метаданные воронки (пустое имя) — мидлвар маппит в 400.</summary>
+        /// <summary>Невалидные метаданные воронки (пустое имя, длина имени тега) — мидлвар маппит в 400.</summary>
         public class FunnelValidationException(string message) : DomainException(message)
         {
         }

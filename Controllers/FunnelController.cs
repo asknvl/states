@@ -319,8 +319,9 @@ namespace states.Controllers
 
         [HttpPost("{funnelId:guid}/tags")]
         [Produces("application/json")]
-        [SwaggerOperation(Summary = "Adds a tag to a funnel")]
+        [SwaggerOperation(Summary = "Adds a tag to a funnel", Description = "Tag name is trimmed; it must be non-empty and at most 64 characters.")]
         [ProducesResponseType(typeof(IReadOnlyList<Tag>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status409Conflict)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
@@ -332,8 +333,9 @@ namespace states.Controllers
 
         [HttpPatch("{funnelId:guid}/tags/{tagId:guid}")]
         [Produces("application/json")]
-        [SwaggerOperation(Summary = "Updates a tag in a funnel")]
+        [SwaggerOperation(Summary = "Updates a tag in a funnel", Description = "Tag name is trimmed; it must be non-empty and at most 64 characters.")]
         [ProducesResponseType(typeof(IReadOnlyList<Tag>), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status409Conflict)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]

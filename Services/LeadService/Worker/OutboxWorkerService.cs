@@ -16,8 +16,19 @@ public sealed class OutboxWorkerService(
     IFunnelRuntimeCache funnelCache,
     ILogger<OutboxWorkerService> logger) : BackgroundService
 {
-    private static readonly TimeSpan ClaimTimeout = TimeSpan.FromMinutes(5);
+    // Публикация может висеть до MessageTimeoutMs продюсера (60 с) — таймаут захвата обязан быть
+    // больше. Пока документ захвачен умершим воркером, следующие события его лида ждут за ним
+    // (см. IsBlockedByOlder), поэтому таймаут держим небольшим.
+    private static readonly TimeSpan ClaimTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan IdleDelay = TimeSpan.FromMilliseconds(200);
+
+    // Более раннее событие чата обычно уходит за миллисекунды: сначала коротко перепроверяем
+    // на месте и только потом возвращаем документ в очередь.
+    private const int OrderRecheckAttempts = 3;
+    private static readonly TimeSpan OrderRecheckDelay = TimeSpan.FromMilliseconds(20);
+    private static readonly TimeSpan OrderDeferDelay = TimeSpan.FromMilliseconds(200);
+
+    private static readonly TimeSpan PublishRetryMinDelay = TimeSpan.FromSeconds(5);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -56,6 +67,12 @@ public sealed class OutboxWorkerService(
     {
         try
         {
+            if (doc is LeadStateOutboxDocument leadState && await IsBlockedByOlder(leadState, ct))
+            {
+                await outboxRepository.Defer(doc.Id, ClaimTimeout, OrderDeferDelay, ct);
+                return;
+            }
+
             switch (doc)
             {
                 case LeadStateCreatedOutboxDocument created:
@@ -193,9 +210,64 @@ public sealed class OutboxWorkerService(
 
             await outboxRepository.Delete(doc.Id, ct);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Остановка сервиса посреди публикации: отпускаем документ сразу, чтобы его забрала
+            // другая реплика, — иначе он провисит захваченным до ClaimTimeout, держа события лида.
+            await TryDefer(doc.Id, TimeSpan.Zero);
+            throw;
+        }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to process outbox document {Id}, will retry on next claim", doc.Id);
+            var retryDelay = PublishRetryDelay(doc);
+
+            logger.LogError(ex, "Failed to process outbox document {Id}, will retry in {Delay}", doc.Id, retryDelay);
+
+            await TryDefer(doc.Id, retryDelay);
+        }
+    }
+
+    // События одного чата публикуются строго по Version. Документ версии k+1 появляется в outbox
+    // только после коммита транзакции версии k, а удаляется документ только после подтверждения
+    // Kafka — значит, «более раннего документа нет» равно «он уже в топике», и текущее сообщение
+    // встанет в партицию чата строго после него. Правило держит порядок при нескольких репликах,
+    // при совпавшем createdAt и после сбоя публикации: ждут только события этого же чата.
+    private async Task<bool> IsBlockedByOlder(LeadStateOutboxDocument doc, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            if (!await outboxRepository.HasOlderLeadState(doc.ChatId, doc.Version, ct))
+                return false;
+
+            if (attempt == OrderRecheckAttempts)
+                return true;
+
+            await Task.Delay(OrderRecheckDelay, ct);
+        }
+    }
+
+    // Свежий документ повторяем быстро — за ним ждут следующие события его лида; застарелый —
+    // всё реже, вплоть до обычного таймаута захвата: вечно падающий документ не должен шуметь.
+    private static TimeSpan PublishRetryDelay(OutboxDocument doc)
+    {
+        var delay = TimeSpan.FromTicks((DateTime.UtcNow - doc.CreatedAt).Ticks / 10);
+
+        if (delay < PublishRetryMinDelay)
+            return PublishRetryMinDelay;
+
+        return delay > ClaimTimeout ? ClaimTimeout : delay;
+    }
+
+    private async Task TryDefer(Guid id, TimeSpan delay)
+    {
+        try
+        {
+            await outboxRepository.Defer(id, ClaimTimeout, delay, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // Не страшно: документ останется захваченным и освободится сам по ClaimTimeout.
+            logger.LogWarning(ex, "Failed to return outbox document {Id} to the queue", id);
         }
     }
 
