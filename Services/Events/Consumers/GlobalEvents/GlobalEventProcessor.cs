@@ -109,6 +109,7 @@ public class GlobalEventProcessor(
                 p.TenantId,
                 p.BotId,
                 p.GlobalId,
+                p.SpaceId,
                 p.StartParameter,
                 ct);
         }

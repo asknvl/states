@@ -6,12 +6,14 @@ public interface ICampaignClient
 {
     /// <summary>
     /// Returns the funnel entry point configured for the given bot,
-    /// or null if no active campaign is found.
+    /// or null if no active campaign is found. spaceId — спейс бота: campaigns
+    /// кладёт его на лида и в статистику.
     /// </summary>
     Task<FunnelEntryPoint> GetFunnelEntryPoint(
         Guid tenantId,
         Guid botId,
         Guid globalId,
+        Guid spaceId,
         string? startParameter,
         CancellationToken ct);
 

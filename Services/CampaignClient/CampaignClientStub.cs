@@ -8,6 +8,7 @@ public class CampaignClientStub : ICampaignClient
         Guid tenantId,
         Guid botId,
         Guid globalId,
+        Guid spaceId,
         string? startParameter,
         CancellationToken ct)
     {

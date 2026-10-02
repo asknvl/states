@@ -21,10 +21,11 @@ public class CampaignClient(HttpClient http, ILogger<CampaignClient> logger) : I
         Guid tenantId,
         Guid botId,
         Guid globalId,
+        Guid spaceId,
         string? startParameter,
         CancellationToken ct)
     {
-        var url = $"/leads/entry?tenantId={tenantId}&botId={botId}&globalId={globalId}";
+        var url = $"/leads/entry?tenantId={tenantId}&botId={botId}&globalId={globalId}&spaceId={spaceId}";
 
         if (!string.IsNullOrEmpty(startParameter))
             url += $"&startParameter={Uri.EscapeDataString(startParameter)}";
