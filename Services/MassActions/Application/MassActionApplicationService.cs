@@ -27,17 +27,20 @@ public class MassActionApplicationService : IMassActionApplicationService
     private readonly IMassActionRepository massActionRepository;
     private readonly ITGEngineClient tgEngineClient;
     private readonly IFunnelRuntimeCache funnelCache;
+    private readonly ITenantTagsRepository tenantTagsRepository;
     private readonly ILogger<MassActionApplicationService> logger;
 
     public MassActionApplicationService(
         IMassActionRepository massActionRepository,
         ITGEngineClient tgEngineClient,
         IFunnelRuntimeCache funnelCache,
+        ITenantTagsRepository tenantTagsRepository,
         ILogger<MassActionApplicationService> logger)
     {
         this.massActionRepository = massActionRepository;
         this.tgEngineClient = tgEngineClient;
         this.funnelCache = funnelCache;
+        this.tenantTagsRepository = tenantTagsRepository;
         this.logger = logger;
     }
 
@@ -60,6 +63,8 @@ public class MassActionApplicationService : IMassActionApplicationService
         if (await massActionRepository.HasActiveJob(dto.TenantId, dto.SpaceId, ct))
             throw new MassActionConflictException(
                 $"Space {dto.SpaceId} already has a mass action job in progress");
+
+        var addTags = await ResolveAddTags(dto.TenantId, dto.Changes.AddTagIds);
 
         var resolved = await tgEngineClient.ResolveChatIds(
             new ResolveChatIdsRequestDto(
@@ -100,7 +105,7 @@ public class MassActionApplicationService : IMassActionApplicationService
             Name = dto.Name.Trim(),
             AuthorId = dto.AuthorId,
             AuthorName = dto.AuthorName,
-            Changes = ToDocument(dto.Changes),
+            Changes = ToDocument(dto.Changes, addTags),
             Status = MassActionJobStatus.InProgress,
             Progress = new MassActionProgress { Total = targets.Count },
             Filter = SerializeFilter(dto),
@@ -303,7 +308,7 @@ public class MassActionApplicationService : IMassActionApplicationService
         var hasAny = changes.Move != null
             || changes.Status.HasValue
             || changes.RemoveTagIds is { Count: > 0 }
-            || changes.AddTags is { Count: > 0 }
+            || changes.AddTagIds is { Count: > 0 }
             || changes.MarkRead;
 
         if (!hasAny)
@@ -322,23 +327,38 @@ public class MassActionApplicationService : IMassActionApplicationService
     private static void ValidateTags(MassActionChangesDto changes)
     {
         var removeIds = changes.RemoveTagIds ?? [];
-        var addTags = changes.AddTags ?? [];
+        var addIds = changes.AddTagIds ?? [];
 
         if (removeIds.Contains(Guid.Empty))
             throw new MassActionValidationException("RemoveTagIds must not contain an empty guid");
 
-        foreach (var tag in addTags)
-        {
-            if (tag.Id == Guid.Empty)
-                throw new MassActionValidationException("AddTags must not contain an empty tag id");
-            if (string.IsNullOrWhiteSpace(tag.Name))
-                throw new MassActionValidationException($"AddTags: tag {tag.Id} must have a name");
-        }
+        if (addIds.Contains(Guid.Empty))
+            throw new MassActionValidationException("AddTagIds must not contain an empty guid");
 
-        var both = removeIds.Intersect(addTags.Select(t => t.Id)).ToList();
+        var both = removeIds.Intersect(addIds).ToList();
         if (both.Count > 0)
             throw new MassActionValidationException(
                 $"Tags cannot be both removed and added: {string.Join(", ", both)}");
+    }
+
+    // Снапшот имён на момент создания: документ задания самодостаточен для исполнителя,
+    // переименование тега после запуска на идущий джоб не влияет. Новые теги
+    // масс-действием не создаются — несуществующий id это опечатка клиента, 400.
+    private async Task<List<TagDocument>> ResolveAddTags(Guid tenantId, List<Guid>? addTagIds)
+    {
+        var ids = addTagIds?.Distinct().ToList() ?? [];
+        if (ids.Count == 0)
+            return [];
+
+        var tenantTags = await tenantTagsRepository.GetByIds(tenantId, ids);
+        var names = tenantTags.ToDictionary(t => t.TagId, t => t.TagName);
+
+        var missing = ids.Where(id => !names.ContainsKey(id)).ToList();
+        if (missing.Count > 0)
+            throw new MassActionValidationException(
+                $"AddTagIds: tags not found: {string.Join(", ", missing)}");
+
+        return ids.Select(id => new TagDocument { Id = id, Name = names[id] }).ToList();
     }
 
     // Валидация против кеша воронок — того же источника, по которому исполнитель будет
@@ -383,7 +403,7 @@ public class MassActionApplicationService : IMassActionApplicationService
         });
     }
 
-    private static MassActionChangesDocument ToDocument(MassActionChangesDto dto) => new()
+    private static MassActionChangesDocument ToDocument(MassActionChangesDto dto, List<TagDocument> addTags) => new()
     {
         Move = dto.Move switch
         {
@@ -395,10 +415,7 @@ public class MassActionApplicationService : IMassActionApplicationService
         },
         Status = dto.Status,
         RemoveTagIds = dto.RemoveTagIds?.Distinct().ToList() ?? [],
-        AddTags = dto.AddTags?
-            .DistinctBy(t => t.Id)
-            .Select(t => new TagDocument { Id = t.Id, Name = t.Name })
-            .ToList() ?? [],
+        AddTags = addTags,
         MarkRead = dto.MarkRead
     };
 
@@ -414,8 +431,8 @@ public class MassActionApplicationService : IMassActionApplicationService
         },
         Status = doc.Status,
         RemoveTagIds = doc.RemoveTagIds.Count > 0 ? doc.RemoveTagIds : null,
-        AddTags = doc.AddTags.Count > 0
-            ? doc.AddTags.Select(t => new Dtos.Funnels.Tag(t.Id, t.Name ?? string.Empty)).ToList()
+        AddTagIds = doc.AddTags.Count > 0
+            ? doc.AddTags.Select(t => t.Id).ToList()
             : null,
         MarkRead = doc.MarkRead
     };

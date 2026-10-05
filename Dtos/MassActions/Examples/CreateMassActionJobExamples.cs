@@ -1,5 +1,4 @@
 using System.Text.Json;
-using states.Dtos.Funnels;
 using states.Services.LeadService;
 using Swashbuckle.AspNetCore.Filters;
 
@@ -12,15 +11,16 @@ namespace states.Dtos.MassActions.Examples
     /// </summary>
     public class CreateMassActionJobExamples : IMultipleExamplesProvider<CreateMassActionJobDto>
     {
-        private static readonly Guid TenantId = new("018f3e2a-9c77-7c5b-b2a1-6f4e8d2c9a31");
-        private static readonly Guid SpaceId = new("018f3e2a-9c77-7c5b-b2a1-6f4e8d2c9a32");
-        private static readonly Guid BotId = new("0195930e-84a0-7e12-8d3a-1b5c9f4e7a01");
-        private static readonly Guid FunnelId = new("0195930e-84a0-7e12-8d3a-1b5c9f4e7a02");
-        private static readonly Guid FlowId = new("0195930e-84a0-7e12-8d3a-1b5c9f4e7a03");
-        private static readonly Guid NodeId = new("0195930e-84a0-7e12-8d3a-1b5c9f4e7a04");
+        private static readonly Guid TenantId = new("01a00ff3-bcac-77a7-9c28-d6b62b3fefc5");
+        private static readonly Guid SpaceId = new("01a00fdc-de87-77a9-8e69-37f7f45f7450");
+        private static readonly Guid BotId = new("01a0119d-6978-7ad4-855e-5123a117e49d");
+        private static readonly Guid FunnelId = new("01a0397a-e09d-724e-860c-08875a51256c");
+        private static readonly Guid FlowId = new("019e59b3-f079-763c-8cea-2fb75515f276");
+        private static readonly Guid NodeId = new("019e59b3-f082-716d-9c76-be84ee71c67c");
         private static readonly Guid AuthorId = new("0195930e-84a0-7e12-8d3a-1b5c9f4e7a05");
-        private static readonly Guid VipTagId = new("0195930e-84a0-7e12-8d3a-1b5c9f4e7a06");
-        private static readonly Guid ColdTagId = new("0195930e-84a0-7e12-8d3a-1b5c9f4e7a07");
+        private static readonly Guid ChatId = new("01a03983-532c-7514-8fe4-a0c020eed1a9");
+        private static readonly Guid NewTagId = new("01a00ffc-36ad-730e-bd0c-f2a3a48ff160");       // NEW
+        private static readonly Guid MigrationTagId = new("01a01aee-caef-7310-8b9a-f79ed5d9f4ce"); // migration
 
         public IEnumerable<SwaggerExample<CreateMassActionJobDto>> GetExamples()
         {
@@ -77,21 +77,26 @@ namespace states.Dtos.MassActions.Examples
 
             yield return new SwaggerExample<CreateMassActionJobDto>
             {
-                Name = "Change tags",
-                Summary = "Снять и поставить теги",
-                Description = "Одно атомарное изменение на лида: одна версия, одно событие, одна строка истории. Теги уже в нужном состоянии — Unchanged без события.",
-                Value = Base("Пометить VIP", new MassActionChangesDto
+                Name = "Remove tag from all",
+                Summary = "Снять тег migration у всех чатов скоупа",
+                Description = "Оба фильтра null — выборка «весь скоуп» (спейс + боты задания). У кого тега нет — Unchanged без события. " +
+                              "Парный пример Add tag back возвращает тот же тег обратно.",
+                Value = Base("Снять migration у всех", new MassActionChangesDto
                 {
-                    RemoveTagIds = [ColdTagId],
-                    AddTags = [new Tag(VipTagId, "VIP")]
-                }, smartFilter: JsonSerializer.SerializeToElement(new
+                    RemoveTagIds = [MigrationTagId]
+                })
+            };
+
+            yield return new SwaggerExample<CreateMassActionJobDto>
+            {
+                Name = "Add tag back",
+                Summary = "Вернуть тег migration всем чатам скоупа",
+                Description = "Обратная операция к Remove tag from all: тот же тег, та же выборка. Имя тега сервер резолвит " +
+                              "из словаря тенантных тегов на момент создания; несуществующий id — 400. У кого тег уже стоит — Unchanged.",
+                Value = Base("Вернуть migration всем", new MassActionChangesDto
                 {
-                    type = "and",
-                    children = new object[]
-                    {
-                        new { type = "depositSum", @operator = "GreaterThan", value = 500 }
-                    }
-                }))
+                    AddTagIds = [MigrationTagId]
+                })
             };
 
             yield return new SwaggerExample<CreateMassActionJobDto>
@@ -111,7 +116,7 @@ namespace states.Dtos.MassActions.Examples
                 Summary = "Аудитория смарт-фильтром: дерево and/or, как в /chats/v2/search",
                 Description = "Контракт дерева тот же, что у поля filter в /chats/v2/search: дискриминатор 'type' " +
                               "(обязательно первым полем узла), группы and/or вкладываются до глубины 3, до 30 условий. " +
-                              "Здесь: лиды воронки БЕЗ тега VIP, у которых депозит больше 100 ИЛИ есть postback-параметр ftd.",
+                              "Здесь: лиды воронки БЕЗ тега NEW, у которых депозит больше 100 ИЛИ есть postback-параметр ftd.",
                 Value = Base("Дожим недоплативших", new MassActionChangesDto
                 {
                     Move = new RepeatCurrentNodeMove()
@@ -121,7 +126,7 @@ namespace states.Dtos.MassActions.Examples
                     children = new object[]
                     {
                         new { type = "funnel", @operator = "IsAnyOf", values = new[] { FunnelId } },
-                        new { type = "tags", @operator = "HasNoneOf", values = new[] { VipTagId } },
+                        new { type = "tags", @operator = "HasNoneOf", values = new[] { NewTagId } },
                         new { type = "status", @operator = "IsNoneOf", values = new[] { "Finished", "Blocked" } },
                         new
                         {
@@ -143,12 +148,8 @@ namespace states.Dtos.MassActions.Examples
                 Description = "Фильтры игнорируются; id вне скоупа (спейс + боты задания) молча отсеиваются на стороне tgengine.",
                 Value = Base("Тег избранным", new MassActionChangesDto
                 {
-                    AddTags = [new Tag(VipTagId, "VIP")]
-                }, selectAll: false, includeChatIds:
-                [
-                    new Guid("018f4e60-aaaa-7000-8000-000000000010"),
-                    new Guid("018f4e60-aaaa-7000-8000-000000000011")
-                ])
+                    AddTagIds = [NewTagId]
+                }, selectAll: false, includeChatIds: [ChatId])
             };
 
             yield return new SwaggerExample<CreateMassActionJobDto>
@@ -162,11 +163,7 @@ namespace states.Dtos.MassActions.Examples
                 }, defaultFilter: JsonSerializer.SerializeToElement(new
                 {
                     funnelIds = new[] { FunnelId }
-                }), excludeChatIds:
-                [
-                    new Guid("018f4e60-bbbb-7000-8000-000000000020"),
-                    new Guid("018f4e60-bbbb-7000-8000-000000000021")
-                ])
+                }), excludeChatIds: [ChatId])
             };
 
             yield return new SwaggerExample<CreateMassActionJobDto>
@@ -178,8 +175,8 @@ namespace states.Dtos.MassActions.Examples
                 {
                     Move = new SetPositionMove(FunnelId, FlowId, NodeId),
                     Status = LeadFunnelStatus.Waiting,
-                    RemoveTagIds = [ColdTagId],
-                    AddTags = [new Tag(VipTagId, "Реактивация")],
+                    RemoveTagIds = [MigrationTagId],
+                    AddTagIds = [NewTagId],
                     MarkRead = true
                 })
             };
