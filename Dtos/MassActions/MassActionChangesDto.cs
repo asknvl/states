@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using states.Dtos.Funnels;
 using states.Services.LeadService;
 
 namespace states.Dtos.MassActions;
@@ -19,7 +18,11 @@ public sealed class MassActionChangesDto
 
     public List<Guid>? RemoveTagIds { get; set; }
 
-    public List<Tag>? AddTags { get; set; }
+    /// <summary>
+    /// Только id: имена сервер резолвит из словаря тенантных тегов при создании задания,
+    /// несуществующий id — 400. Новые теги масс-действием не создаются.
+    /// </summary>
+    public List<Guid>? AddTagIds { get; set; }
 
     /// <summary>Пометить входящие сообщения чата прочитанными.</summary>
     public bool MarkRead { get; set; }
