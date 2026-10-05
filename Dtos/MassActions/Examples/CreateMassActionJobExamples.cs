@@ -107,6 +107,37 @@ namespace states.Dtos.MassActions.Examples
 
             yield return new SwaggerExample<CreateMassActionJobDto>
             {
+                Name = "Smart filter audience",
+                Summary = "Аудитория смарт-фильтром: дерево and/or, как в /chats/v2/search",
+                Description = "Контракт дерева тот же, что у поля filter в /chats/v2/search: дискриминатор 'type' " +
+                              "(обязательно первым полем узла), группы and/or вкладываются до глубины 3, до 30 условий. " +
+                              "Здесь: лиды воронки БЕЗ тега VIP, у которых депозит больше 100 ИЛИ есть postback-параметр ftd.",
+                Value = Base("Дожим недоплативших", new MassActionChangesDto
+                {
+                    Move = new RepeatCurrentNodeMove()
+                }, smartFilter: JsonSerializer.SerializeToElement(new
+                {
+                    type = "and",
+                    children = new object[]
+                    {
+                        new { type = "funnel", @operator = "IsAnyOf", values = new[] { FunnelId } },
+                        new { type = "tags", @operator = "HasNoneOf", values = new[] { VipTagId } },
+                        new { type = "status", @operator = "IsNoneOf", values = new[] { "Finished", "Blocked" } },
+                        new
+                        {
+                            type = "or",
+                            children = new object[]
+                            {
+                                new { type = "depositSum", @operator = "GreaterThan", value = 100 },
+                                new { type = "postbackParameter", key = "ftd", @operator = "Exists" }
+                            }
+                        }
+                    }
+                }))
+            };
+
+            yield return new SwaggerExample<CreateMassActionJobDto>
+            {
                 Name = "Hand-picked chats",
                 Summary = "Юзер отметил чаты руками: selectAll=false + includeChatIds",
                 Description = "Фильтры игнорируются; id вне скоупа (спейс + боты задания) молча отсеиваются на стороне tgengine.",
