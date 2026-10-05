@@ -107,6 +107,39 @@ namespace states.Dtos.MassActions.Examples
 
             yield return new SwaggerExample<CreateMassActionJobDto>
             {
+                Name = "Hand-picked chats",
+                Summary = "Юзер отметил чаты руками: selectAll=false + includeChatIds",
+                Description = "Фильтры игнорируются; id вне скоупа (спейс + боты задания) молча отсеиваются на стороне tgengine.",
+                Value = Base("Тег избранным", new MassActionChangesDto
+                {
+                    AddTags = [new Tag(VipTagId, "VIP")]
+                }, selectAll: false, includeChatIds:
+                [
+                    new Guid("018f4e60-aaaa-7000-8000-000000000010"),
+                    new Guid("018f4e60-aaaa-7000-8000-000000000011")
+                ])
+            };
+
+            yield return new SwaggerExample<CreateMassActionJobDto>
+            {
+                Name = "All minus excluded",
+                Summary = "Все по фильтру, юзер снял галочки с двух чатов",
+                Description = "Превью выборки в UI — тот же /chats/v2/search с тем же фильтром и скоупом; снятые галочки уезжают в excludeChatIds.",
+                Value = Base("Прочитать всё, кроме двух", new MassActionChangesDto
+                {
+                    MarkRead = true
+                }, defaultFilter: JsonSerializer.SerializeToElement(new
+                {
+                    funnelIds = new[] { FunnelId }
+                }), excludeChatIds:
+                [
+                    new Guid("018f4e60-bbbb-7000-8000-000000000020"),
+                    new Guid("018f4e60-bbbb-7000-8000-000000000021")
+                ])
+            };
+
+            yield return new SwaggerExample<CreateMassActionJobDto>
+            {
                 Name = "Combined",
                 Summary = "Всё сразу: перенос + статус + теги + прочитка",
                 Description = "Применяется к каждому лиду последовательно: move → status → теги → markRead; явный статус перекрывает статус, который дала нода.",
@@ -125,7 +158,10 @@ namespace states.Dtos.MassActions.Examples
             string name,
             MassActionChangesDto changes,
             JsonElement? defaultFilter = null,
-            JsonElement? smartFilter = null) => new()
+            JsonElement? smartFilter = null,
+            bool selectAll = true,
+            List<Guid>? includeChatIds = null,
+            List<Guid>? excludeChatIds = null) => new()
         {
             TenantId = TenantId,
             SpaceId = SpaceId,
@@ -134,6 +170,9 @@ namespace states.Dtos.MassActions.Examples
             AuthorId = AuthorId,
             AuthorName = "Operator",
             Changes = changes,
+            SelectAll = selectAll,
+            IncludeChatIds = includeChatIds,
+            ExcludeChatIds = excludeChatIds,
             DefaultFilter = defaultFilter,
             SmartFilter = smartFilter,
             IdempotencyKey = "4b1f2a52-3f6f-4f0e-9b1a-2a9a4f6e8d11"

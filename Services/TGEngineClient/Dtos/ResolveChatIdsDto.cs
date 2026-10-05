@@ -4,13 +4,17 @@ namespace states.Services.TGEngineClient.Dtos;
 
 /// <summary>
 /// Запрос tgengine POST /chats/v2/resolve-ids: выборка чатов → полный список chatId.
-/// Фильтры states не парсит — opaque JSON как пришёл от UI (контракт тот же, что у
-/// defaultFilter/smartFilter масс-пуша, валидирует их tgengine).
+/// Контракт аудитории масс-пуша: selectAll=true — фильтр минус excludeChatIds,
+/// selectAll=false — только includeChatIds (tgengine отсеивает id вне скоупа).
+/// Фильтры states не парсит — opaque JSON как пришёл от UI, валидирует их tgengine.
 /// </summary>
 public sealed record ResolveChatIdsRequestDto(
     Guid TenantId,
     IReadOnlyCollection<Guid>? SpaceIds,
     IReadOnlyCollection<Guid>? BotIds,
+    bool SelectAll,
+    IReadOnlyCollection<Guid>? IncludeChatIds,
+    IReadOnlyCollection<Guid>? ExcludeChatIds,
     JsonElement? DefaultFilter,
     JsonElement? SmartFilter);
 

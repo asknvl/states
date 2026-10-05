@@ -66,6 +66,9 @@ public class MassActionApplicationService : IMassActionApplicationService
                 dto.TenantId,
                 SpaceIds: [dto.SpaceId],
                 BotIds: dto.BotIds is { Count: > 0 } ? dto.BotIds : null,
+                dto.SelectAll,
+                IncludeChatIds: dto.IncludeChatIds?.Distinct().ToList(),
+                ExcludeChatIds: dto.ExcludeChatIds?.Distinct().ToList(),
                 dto.DefaultFilter,
                 dto.SmartFilter),
             ct);
@@ -291,6 +294,8 @@ public class MassActionApplicationService : IMassActionApplicationService
             throw new MassActionValidationException("BotIds must not contain an empty guid");
         if (dto.DefaultFilter != null && dto.SmartFilter != null)
             throw new MassActionValidationException("Use either 'defaultFilter' or 'smartFilter', not both");
+        if (!dto.SelectAll && (dto.IncludeChatIds == null || dto.IncludeChatIds.Count == 0))
+            throw new MassActionValidationException("IncludeChatIds is required when selectAll is false");
 
         var changes = dto.Changes
             ?? throw new MassActionValidationException("Changes are required");
@@ -356,13 +361,23 @@ public class MassActionApplicationService : IMassActionApplicationService
                 $"Node {position.NodeId} not found in flow {position.FlowId}");
     }
 
+    // Для UI: чем была задана аудитория. Сами списки include/exclude не храним —
+    // итоговая выборка и так лежит в целях, в документе задания достаточно счётчиков.
     private static string? SerializeFilter(CreateMassActionJobDto dto)
     {
-        if (dto.DefaultFilter == null && dto.SmartFilter == null)
+        var hasAudienceDetails = !dto.SelectAll
+            || dto.DefaultFilter != null
+            || dto.SmartFilter != null
+            || dto.ExcludeChatIds is { Count: > 0 };
+
+        if (!hasAudienceDetails)
             return null;
 
         return JsonSerializer.Serialize(new
         {
+            selectAll = dto.SelectAll,
+            includeCount = dto.IncludeChatIds?.Count ?? 0,
+            excludeCount = dto.ExcludeChatIds?.Count ?? 0,
             defaultFilter = dto.DefaultFilter,
             smartFilter = dto.SmartFilter
         });

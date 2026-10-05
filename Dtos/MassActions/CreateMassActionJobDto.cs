@@ -24,6 +24,21 @@ public sealed class CreateMassActionJobDto
     public MassActionChangesDto Changes { get; set; } = default!;
 
     /// <summary>
+    /// Контракт аудитории масс-пуша: true (дефолт) — все по фильтру минус ExcludeChatIds;
+    /// false — только явный IncludeChatIds (юзер отметил чаты руками, фильтры игнорируются).
+    /// </summary>
+    public bool SelectAll { get; set; } = true;
+
+    /// <summary>
+    /// Явный список чатов при SelectAll=false. tgengine прогоняет его через скоуп
+    /// (спейс + боты задания): чужие и несуществующие id молча отсеиваются.
+    /// </summary>
+    public List<Guid>? IncludeChatIds { get; set; }
+
+    /// <summary>Исключения при SelectAll=true (юзер снял галочки в превью выборки).</summary>
+    public List<Guid>? ExcludeChatIds { get; set; }
+
+    /// <summary>
     /// Плоский фильтр выборки (контракт defaultFilter масс-пуша). states не парсит —
     /// прозрачно уходит в tgengine. Взаимоисключающе со SmartFilter; оба null — весь скоуп.
     /// </summary>

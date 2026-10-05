@@ -22,9 +22,12 @@ namespace states.Controllers
         [Produces("application/json")]
         [SwaggerOperation(
             Summary = "Creates and starts a mass action job",
-            Description = "Resolves the chat selection via tgengine (scope: the job's space + optional bots; " +
-                          "'defaultFilter' or 'smartFilter' are passed through opaquely, both null = the whole scope), " +
-                          "snapshots the matched chats as targets and starts executing immediately. " +
+            Description = "Resolves the chat selection via tgengine (scope: the job's space + optional bots) using " +
+                          "the mass push audience contract: selectAll=true (default) resolves 'defaultFilter' or " +
+                          "'smartFilter' (passed through opaquely, both null = the whole scope) minus 'excludeChatIds'; " +
+                          "selectAll=false takes 'includeChatIds' only (hand-picked in the UI, ids outside the scope " +
+                          "are silently dropped). The matched chats are snapshotted as targets and execution starts " +
+                          "immediately. " +
                           "Changes are any combination of: move (setPosition | repeatCurrentNode | nextNode), " +
                           "status (Manual | Finished | Waiting | Nothing), removeTagIds/addTags, markRead — " +
                           "applied per lead in this order; chats without a lead state are skipped. " +
