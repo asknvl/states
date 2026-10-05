@@ -65,4 +65,13 @@ public interface ITGEngineClient
         Guid funnelId,
         Guid folderId,
         CancellationToken ct);
+
+    /// <summary>
+    /// Резолв выборки чатов в полный список chatId (аудитория масс-действия).
+    /// 400 от tgengine (кривой фильтр, выборка больше потолка) приходит как
+    /// TgEngineRejectedException и уезжает клиенту тем же 400.
+    /// </summary>
+    Task<ResolveChatIdsResponseDto> ResolveChatIds(
+        ResolveChatIdsRequestDto request,
+        CancellationToken ct);
 }

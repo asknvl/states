@@ -923,6 +923,21 @@ public class LeadProgressionService : ILeadProgressionService
         return blocked;
     }
 
+    public async Task SetLeadStateStatus(Guid leadStateId, LeadFunnelStatus status, CancellationToken ct)
+    {
+        await leadStateRepository.UpdateLeadStateStatus(leadStateId, status, ct);
+        logger.LogInformation("Lead {LeadStateId} status manually set to {Status}", leadStateId, status);
+
+        // Ручной перевод в Manual отдаёт лида оператору (Error — та же семантика: автоматика
+        // стоит): вся ожидающая автоматика — экшены ноды, пуши, отложенная прочитка —
+        // отменяется. Статус выставлен ДО отмены: новых тасков такой лид не получит
+        // (входящий сигнал захватывает только Waiting), а таски, забранные воркером
+        // до перевода (InProgress, отмене не поддаются), отсеет гвард по статусу лида
+        // в воркерах перед выполнением.
+        if (status is LeadFunnelStatus.Manual or LeadFunnelStatus.Error)
+            await CancelPendingTasks(leadStateId, ct, includeMarkRead: true);
+    }
+
     public async Task UpdateLeadStateByChatId(
         Guid tenantId,
         Guid spaceId,
@@ -985,19 +1000,7 @@ public class LeadProgressionService : ILeadProgressionService
         }
 
         if (dto.Status.HasValue)
-        {
-            await leadStateRepository.UpdateLeadStateStatus(leadState.Id, dto.Status.Value, ct);
-            logger.LogInformation("Lead {LeadStateId} status manually set to {Status}", leadState.Id, dto.Status.Value);
-
-            // Ручной перевод в Manual отдаёт лида оператору (Error — та же семантика: автоматика
-            // стоит): вся ожидающая автоматика — экшены ноды, пуши, отложенная прочитка —
-            // отменяется. Статус выставлен ДО отмены: новых тасков такой лид не получит
-            // (входящий сигнал захватывает только Waiting), а таски, забранные воркером
-            // до перевода (InProgress, отмене не поддаются), отсеет гвард по статусу лида
-            // в воркерах перед выполнением.
-            if (dto.Status.Value is LeadFunnelStatus.Manual or LeadFunnelStatus.Error)
-                await CancelPendingTasks(leadState.Id, ct, includeMarkRead: true);
-        }
+            await SetLeadStateStatus(leadState.Id, dto.Status.Value, ct);
 
         if (dto.Tags is not null)
         {

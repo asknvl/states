@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using states.Dtos.Edges;
 using states.Dtos.Edges.Conditions;
 using states.Dtos.LeadEvents;
+using states.Dtos.MassActions;
 using states.Dtos.Nodes;
 
 namespace states.Swagger
@@ -26,7 +27,8 @@ namespace states.Swagger
             typeof(Edge),
             typeof(NodeData),
             typeof(LeadCondition),
-            typeof(LeadEventBaseDto)
+            typeof(LeadEventBaseDto),
+            typeof(MassActionMove)
         ];
 
         public void Apply(IOpenApiSchema schema, SchemaFilterContext context)

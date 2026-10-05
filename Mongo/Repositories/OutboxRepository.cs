@@ -75,4 +75,16 @@ public class OutboxRepository : IOutboxRepository
     {
         await collection.DeleteOneAsync(x => x.Id == id, ct);
     }
+
+    public async Task<DateTime?> GetOldestCreatedAt(CancellationToken ct)
+    {
+        var oldest = await collection
+            .Find(FilterDefinition<OutboxDocument>.Empty)
+            .SortBy(x => x.CreatedAt)
+            .Limit(1)
+            .Project(x => x.CreatedAt)
+            .ToListAsync(ct);
+
+        return oldest.Count > 0 ? oldest[0] : null;
+    }
 }

@@ -59,6 +59,16 @@ public interface ILeadStateRepository
     Task SetIsTranslatorOn(Guid leadStateId, bool? isInputTranslatorOn, bool? isOutputTranslatorOn, CancellationToken ct);
 
     Task SaveTags(Guid leadStateId, List<Tag> tags, CancellationToken ct);
+
+    // Атомарное точечное изменение тегов (масс-действия): снять removeTagIds и поставить
+    // addTags одним изменением — одна версия, одно событие, одна строка истории. Если менять
+    // нечего (ни одного снимаемого нет И все добавляемые уже стоят) — false, без версии и
+    // без события: на 100к целей холостые события засорили бы outbox и истории чатов.
+    Task<bool> ChangeTags(
+        Guid leadStateId,
+        IReadOnlyCollection<Guid> removeTagIds,
+        IReadOnlyCollection<Tag> addTags,
+        CancellationToken ct);
     Task UpdateLeadStateStatusByChatId(Guid chatId, LeadFunnelStatus status, CancellationToken ct);
 
     // Атомарно помечает первый контакт лида (FirstContactAt == null → now). Возвращает обновлённый

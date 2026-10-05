@@ -32,6 +32,9 @@ using MongoDB.Bson.Serialization;
 using states.Services.AIServiceClient;
 using states.Services.Events.Consumers.LeadPostbackEvents;
 using states.Services.Events.Consumers.GlobalEvents;
+using states.Services.MassActions;
+using states.Services.MassActions.Application;
+using states.Services.MassActions.Worker;
 
 namespace states
 {
@@ -141,6 +144,12 @@ namespace states
             builder.Services.AddSingleton<ILeadProgressionService, LeadProgressionService>();
             builder.Services.AddHostedService<ActionWorkerService>();
             builder.Services.AddHostedService<PushWorkerService>();
+
+            // Mass actions
+            builder.Services.AddSingleton<IMassActionRepository, MassActionRepository>();
+            builder.Services.AddSingleton<IMassActionExecutor, MassActionExecutor>();
+            builder.Services.AddScoped<IMassActionApplicationService, MassActionApplicationService>();
+            builder.Services.AddHostedService<MassActionWorkerService>();
 
             // Campaign service
             builder.Services.AddHttpClient<ICampaignClient, CampaignClient>(client =>

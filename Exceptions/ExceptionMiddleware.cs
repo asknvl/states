@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using states.Exceptions.Funnels;
+using states.Exceptions.MassActions;
 using static states.Exceptions.Funnels.FunnelExceptions;
 
 namespace states.Exceptions
@@ -100,6 +101,24 @@ namespace states.Exceptions
                     Title = "Bad Request",
                     Status = 400,
                     Detail = tr.Message,
+                    Instance = ctx.Request.Path
+                },
+
+                MassActionValidationException mav => new ProblemDetails
+                {
+                    Type = "https://httpstatuses.com/400",
+                    Title = "Bad Request",
+                    Status = 400,
+                    Detail = mav.Message,
+                    Instance = ctx.Request.Path
+                },
+
+                MassActionConflictException mac => new ProblemDetails
+                {
+                    Type = "https://httpstatuses.com/409",
+                    Title = "Conflict",
+                    Status = 409,
+                    Detail = mac.Message,
                     Instance = ctx.Request.Path
                 },
 

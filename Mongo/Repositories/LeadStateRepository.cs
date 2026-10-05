@@ -615,6 +615,76 @@ public class LeadStateRepository : ILeadStateRepository
         }, ct);
     }
 
+    public async Task<bool> ChangeTags(
+        Guid leadStateId,
+        IReadOnlyCollection<Guid> removeTagIds,
+        IReadOnlyCollection<Dtos.Funnels.Tag> addTags,
+        CancellationToken ct)
+    {
+        var filter = Builders<FunnelLeadState>.Filter.Eq(x => x.Id, leadStateId);
+        var changed = false;
+
+        await InTransaction(async session =>
+        {
+            changed = false;
+
+            var state = await collection.Find(session, filter).FirstOrDefaultAsync(ct)
+                ?? throw new KeyNotFoundException($"Lead state '{leadStateId}' not found.");
+
+            // Членство считаем по id (имена в снапшоте лида могли устареть после
+            // переименования тега — это не повод слать событие, как и в UpdateTag)
+            var currentIds = state.Tags.Select(t => t.Id).ToHashSet();
+
+            var hasRemovals = removeTagIds.Any(currentIds.Contains);
+            var hasAdditions = addTags.Any(t => !currentIds.Contains(t.Id));
+
+            if (!hasRemovals && !hasAdditions)
+                return;
+
+            // Как в UpdateTag: сначала пулл всех задетых id (снимаемые + добавляемые — у
+            // добавляемых это заодно обновляет устаревшее имя), затем пуш добавляемых с
+            // актуальными именами; $pull и $push по одному пути в одном update Mongo отклоняет.
+            var pullIds = removeTagIds
+                .Concat(addTags.Select(t => t.Id))
+                .Distinct()
+                .ToArray();
+
+            var pullUpdate = Builders<FunnelLeadState>.Update.PullFilter(x => x.Tags,
+                Builders<TagDocument>.Filter.In(t => t.Id, pullIds));
+
+            await collection.UpdateOneAsync(session, filter, pullUpdate, cancellationToken: ct);
+
+            var update = Builders<FunnelLeadState>.Update.Inc(x => x.Version, 1);
+            if (addTags.Count > 0)
+            {
+                var pushUpdate = Builders<FunnelLeadState>.Update.PushEach(
+                    x => x.Tags,
+                    addTags.Select(t => new TagDocument { Id = t.Id, Name = t.Name }));
+
+                update = Builders<FunnelLeadState>.Update.Combine(pushUpdate, update);
+            }
+
+            var updated = await collection.FindOneAndUpdateAsync(
+                session, filter, update,
+                new FindOneAndUpdateOptions<FunnelLeadState> { ReturnDocument = ReturnDocument.After },
+                ct)
+                ?? throw new KeyNotFoundException($"Lead state '{leadStateId}' not found.");
+
+            // Одно событие на всё изменение: tgengine применяет полный снапшот тегов из базы
+            // события, Operation/Tag нужны только для текста системного сообщения — Manual
+            // даёт существующий текст «теги обновлены: итоговый список»
+            var tagChanged = LeadStateOutboxDocument.FromState<LeadTagChangedOutboxDocument>(updated);
+            tagChanged.Operation = TagOperation.Manual;
+            tagChanged.Tag = null;
+
+            await outbox.InsertOneAsync(session, tagChanged, cancellationToken: ct);
+
+            changed = true;
+        }, ct);
+
+        return changed;
+    }
+
     public async Task SaveTags(Guid leadStateId, List<Dtos.Funnels.Tag> tags, CancellationToken ct)
     {
         

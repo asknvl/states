@@ -197,6 +197,16 @@ public class TGEngineClient : ITGEngineClient
             ?? throw new InvalidOperationException("DeletePresetsByFolder returned null");
     }
 
+    public async Task<ResolveChatIdsResponseDto> ResolveChatIds(
+        ResolveChatIdsRequestDto request,
+        CancellationToken ct)
+    {
+        var response = await PostAsync("/chats/v2/resolve-ids", request, Guid.Empty, ct, clientErrorsAsDomain: true);
+
+        return await response.Content.ReadFromJsonAsync<ResolveChatIdsResponseDto>(ct)
+            ?? throw new InvalidOperationException("ResolveChatIds returned null");
+    }
+
     private async Task<HttpResponseMessage> PostAsync<TRequest>(
         string path,
         TRequest body,
