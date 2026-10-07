@@ -189,8 +189,15 @@ public class LeadStateRepository : ILeadStateRepository
     public async Task UpdateLeadStateStatus(Guid leadStateId, LeadFunnelStatus status, CancellationToken ct)
     {
         var filter = Builders<FunnelLeadState>.Filter.Eq(x => x.Id, leadStateId);
+
+        // Инвариант: у не-Blocked статуса блок-полей нет. Blocked сюда не приходит
+        // (блокировки идут через Mark*/Unblock*-методы), а перевод Lead-блока в другой
+        // статус (PATCH: Blocked(Lead) → Manual) не должен оставлять висячие
+        // preBlockStatus/blockedBy. У незаблокированных лидов поля и так пусты — no-op.
         var update = Builders<FunnelLeadState>.Update
             .Set(x => x.Status, status)
+            .Set(x => x.PreBlockStatus, (LeadFunnelStatus?)null)
+            .Set(x => x.BlockedBy, (LeadBlockSource?)null)
             .Inc(x => x.Version, 1);
 
         await InTransaction(async session =>
@@ -304,7 +311,9 @@ public class LeadStateRepository : ILeadStateRepository
     }
 
     // Блокирует все lead states чата. PreBlockStatus у каждого свой, поэтому по одному
-    // документу (filter по Id), а не UpdateMany.
+    // документу (filter по Id), а не UpdateMany. Это Lead-блок (лид сам заблокировал бота):
+    // уже заблокированные документы не трогаем — в частности, операторский блок (BlockedBy =
+    // Operator) не понижается до Lead и не теряет сохранённый PreBlockStatus.
     public async Task<List<FunnelLeadState>> MarkBlockedByChatId(Guid chatId, CancellationToken ct)
     {
         var candidates = await collection
@@ -322,6 +331,7 @@ public class LeadStateRepository : ILeadStateRepository
             var update = Builders<FunnelLeadState>.Update
                 .Set(x => x.PreBlockStatus, existing.Status)
                 .Set(x => x.Status, LeadFunnelStatus.Blocked)
+                .Set(x => x.BlockedBy, LeadBlockSource.Lead)
                 .Inc(x => x.Version, 1);
 
             var updated = await ApplyStatusChange(filter, update, ct);
@@ -332,13 +342,79 @@ public class LeadStateRepository : ILeadStateRepository
         return blocked;
     }
 
-    // Возвращает всех Blocked-лидов чата в статус до блокировки (preBlockStatus).
+    // Ручная блокировка оператором (BlockedBy = Operator): входящее сообщение такой блок
+    // не снимает (см. фильтр в UnblockByChatId), разблокирует только оператор. Накрывает
+    // все lead states чата, как и MarkBlockedByChatId. Уже заблокированному лидом (Lead)
+    // документу статус и PreBlockStatus не трогаем, но блок усиливаем до операторского.
+    // Возвращает все затронутые стейты — по ним вызывающий снимает задачи.
+    public async Task<List<FunnelLeadState>> MarkBlockedManuallyByChatId(Guid chatId, CancellationToken ct)
+    {
+        var candidates = await collection
+            .Find(x => x.ChatId == chatId)
+            .ToListAsync(ct);
+
+        var blocked = new List<FunnelLeadState>();
+
+        foreach (var existing in candidates)
+        {
+            if (existing.Status == LeadFunnelStatus.Blocked)
+            {
+                if (existing.BlockedBy != LeadBlockSource.Operator)
+                {
+                    // Статус не меняется — событие в outbox не нужно, только усиление блока.
+                    await collection.UpdateOneAsync(
+                        x => x.Id == existing.Id && x.Status == LeadFunnelStatus.Blocked,
+                        Builders<FunnelLeadState>.Update.Set(x => x.BlockedBy, LeadBlockSource.Operator),
+                        cancellationToken: ct);
+
+                    existing.BlockedBy = LeadBlockSource.Operator;
+                }
+
+                blocked.Add(existing);
+                continue;
+            }
+
+            var filter = Builders<FunnelLeadState>.Filter.And(
+                Builders<FunnelLeadState>.Filter.Eq(x => x.Id, existing.Id),
+                Builders<FunnelLeadState>.Filter.Ne(x => x.Status, LeadFunnelStatus.Blocked));
+
+            var update = Builders<FunnelLeadState>.Update
+                .Set(x => x.PreBlockStatus, existing.Status)
+                .Set(x => x.Status, LeadFunnelStatus.Blocked)
+                .Set(x => x.BlockedBy, LeadBlockSource.Operator)
+                .Inc(x => x.Version, 1);
+
+            var updated = await ApplyStatusChange(filter, update, ct);
+            if (updated is not null)
+            {
+                blocked.Add(updated);
+            }
+            else
+            {
+                // Конкурентный Lead-блок успел первым (filter не совпал) — статус уже Blocked,
+                // остаётся только усилить его до операторского.
+                await collection.UpdateOneAsync(
+                    x => x.Id == existing.Id && x.Status == LeadFunnelStatus.Blocked,
+                    Builders<FunnelLeadState>.Update.Set(x => x.BlockedBy, LeadBlockSource.Operator),
+                    cancellationToken: ct);
+            }
+        }
+
+        return blocked;
+    }
+
+    // Возвращает Blocked-лидов чата в статус до блокировки (preBlockStatus).
     // Если preBlockStatus не сохранён (документ заблокирован до появления этого поля) — в Waiting.
+    // Снимает ТОЛЬКО Lead-блоки (автоснятие входящим сообщением): операторский блок
+    // (BlockedBy = Operator) входящее не трогает — его снимает оператор другим статусом
+    // (см. UnblockManuallyByChatId). Документы без BlockedBy (заблокированы до внедрения
+    // поля) считаются Lead-блоками — $ne покрывает и null, и отсутствие поля.
     public async Task<List<FunnelLeadState>> UnblockByChatId(Guid tenantId, Guid botId, Guid chatId, CancellationToken ct)
     {
         var candidates = await collection
             .Find(x => x.TenantId == tenantId && x.BotId == botId && x.ChatId == chatId
-                && x.Status == LeadFunnelStatus.Blocked)
+                && x.Status == LeadFunnelStatus.Blocked
+                && x.BlockedBy != LeadBlockSource.Operator)
             .ToListAsync(ct);
 
         var unblocked = new List<FunnelLeadState>();
@@ -347,11 +423,55 @@ public class LeadStateRepository : ILeadStateRepository
         {
             var filter = Builders<FunnelLeadState>.Filter.And(
                 Builders<FunnelLeadState>.Filter.Eq(x => x.Id, existing.Id),
-                Builders<FunnelLeadState>.Filter.Eq(x => x.Status, LeadFunnelStatus.Blocked));
+                Builders<FunnelLeadState>.Filter.Eq(x => x.Status, LeadFunnelStatus.Blocked),
+                Builders<FunnelLeadState>.Filter.Ne(x => x.BlockedBy, LeadBlockSource.Operator));
 
             var update = Builders<FunnelLeadState>.Update
                 .Set(x => x.Status, existing.PreBlockStatus ?? LeadFunnelStatus.Waiting)
                 .Set(x => x.PreBlockStatus, (LeadFunnelStatus?)null)
+                .Set(x => x.BlockedBy, (LeadBlockSource?)null)
+                .Inc(x => x.Version, 1);
+
+            var updated = await ApplyStatusChange(filter, update, ct);
+            if (updated is not null)
+                unblocked.Add(updated);
+        }
+
+        return unblocked;
+    }
+
+    // Ручная разблокировка оператором: снимает ТОЛЬКО операторские блоки чата. Целевой стейт
+    // (тот, которому оператор ставил статус) получает targetStatus, остальные стейты чата —
+    // свой PreBlockStatus, как при автоснятии Lead-блока. Возвращает разблокированные стейты —
+    // активным на ноде (Nothing/Waiting) вызывающий пересоздаёт задачи.
+    public async Task<List<FunnelLeadState>> UnblockManuallyByChatId(
+        Guid chatId,
+        Guid targetLeadStateId,
+        LeadFunnelStatus targetStatus,
+        CancellationToken ct)
+    {
+        var candidates = await collection
+            .Find(x => x.ChatId == chatId
+                && x.Status == LeadFunnelStatus.Blocked
+                && x.BlockedBy == LeadBlockSource.Operator)
+            .ToListAsync(ct);
+
+        var unblocked = new List<FunnelLeadState>();
+
+        foreach (var existing in candidates)
+        {
+            var status = existing.Id == targetLeadStateId
+                ? targetStatus
+                : existing.PreBlockStatus ?? LeadFunnelStatus.Waiting;
+
+            var filter = Builders<FunnelLeadState>.Filter.And(
+                Builders<FunnelLeadState>.Filter.Eq(x => x.Id, existing.Id),
+                Builders<FunnelLeadState>.Filter.Eq(x => x.Status, LeadFunnelStatus.Blocked));
+
+            var update = Builders<FunnelLeadState>.Update
+                .Set(x => x.Status, status)
+                .Set(x => x.PreBlockStatus, (LeadFunnelStatus?)null)
+                .Set(x => x.BlockedBy, (LeadBlockSource?)null)
                 .Inc(x => x.Version, 1);
 
             var updated = await ApplyStatusChange(filter, update, ct);

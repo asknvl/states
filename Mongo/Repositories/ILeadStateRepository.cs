@@ -81,8 +81,13 @@ public interface ILeadStateRepository
 
     // Чат может числиться в нескольких lead states (повторные входы в воронки) —
     // блокировка/разблокировка обрабатывает все; возвращаются реально изменённые.
+    // MarkBlockedByChatId/UnblockByChatId — Lead-блок (лид сам заблокировал бота,
+    // снимается его же входящим сообщением); Manually-варианты — операторский блок
+    // (BlockedBy=Operator), который входящее не снимает.
     Task<List<FunnelLeadState>> MarkBlockedByChatId(Guid chatId, CancellationToken ct);
     Task<List<FunnelLeadState>> UnblockByChatId(Guid tenantId, Guid botId, Guid chatId, CancellationToken ct);
+    Task<List<FunnelLeadState>> MarkBlockedManuallyByChatId(Guid chatId, CancellationToken ct);
+    Task<List<FunnelLeadState>> UnblockManuallyByChatId(Guid chatId, Guid targetLeadStateId, LeadFunnelStatus targetStatus, CancellationToken ct);
     Task ResetCurrentNodeActions(Guid leadStateId, List<ActionStatusEntry> actions, CancellationToken ct);
 
     Task<bool> AreAllActionsFinished(Guid leadStateId, Guid nodeId, CancellationToken ct);

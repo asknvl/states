@@ -57,10 +57,20 @@ public class MassActionExecutor : IMassActionExecutor
 
         if (changes.Status is { } status)
         {
+            // Заблокированный лид (лидом или оператором) остаётся Blocked: массовая смена
+            // статуса его не трогает. Снятие блокировки — только осознанное действие по
+            // конкретному лиду (PATCH-ручка), иначе массовый Manual молча разблокировал бы
+            // лида, а для операторского блока — ещё и в Telegram у юзербота.
+            if (leadState.Status == LeadFunnelStatus.Blocked)
+            {
+                logger.LogInformation(
+                    "Mass action {JobId}: status change to {Status} skipped for blocked lead {LeadStateId}",
+                    job.Id, status, leadState.Id);
+            }
             // После движения статус лида уже сменила нода — сверять с прочитанным до
             // движения стейтом нельзя, применяем безусловно (семантика PATCH: явный
             // статус перекрывает статус ноды). Без движения — обычный no-op-гвард.
-            if (changed || leadState.Status != status)
+            else if (changed || leadState.Status != status)
             {
                 await progressionService.SetLeadStateStatus(leadState.Id, status, ct);
                 changed = true;

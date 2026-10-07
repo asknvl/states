@@ -86,6 +86,30 @@ public class TGEngineClient : ITGEngineClient
         await PostAsync("/actions/read", body, chatId, ct);
     }
 
+    public async Task BlockPeer(
+        Guid tenantId,
+        Guid spaceId,
+        Guid botId,
+        Guid chatId,
+        CancellationToken ct)
+    {
+        var body = new SetPeerBlockDto(tenantId, spaceId, botId, chatId);
+
+        await PostAsync("/actions/block", body, chatId, ct);
+    }
+
+    public async Task UnblockPeer(
+        Guid tenantId,
+        Guid spaceId,
+        Guid botId,
+        Guid chatId,
+        CancellationToken ct)
+    {
+        var body = new SetPeerBlockDto(tenantId, spaceId, botId, chatId);
+
+        await PostAsync("/actions/unblock", body, chatId, ct);
+    }
+
     public async Task<List<ChatContextMessageDto>> GetContextMessages(
         Guid tenantId,
         Guid botId,

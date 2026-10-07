@@ -72,6 +72,14 @@ namespace states.Mongo.Documents
         [BsonRepresentation(BsonType.String)]
         public LeadFunnelStatus? PreBlockStatus { get; set; }
 
+        // Кто заблокировал лида (только при Status == Blocked): Lead — автоблок по событию
+        // деактивации из tgengine, снимается входящим сообщением; Operator — ручной блок,
+        // входящие его не снимают (см. UnblockByChatId). null — лид не заблокирован
+        // (или заблокирован до внедрения поля — такой считается Lead-блоком).
+        [BsonElement("blockedBy")]
+        [BsonRepresentation(BsonType.String)]
+        public LeadBlockSource? BlockedBy { get; set; }
+
         [BsonElement("isInputTranslatorOn")]
         public bool IsInputTranslatorOn { get; set; }
 

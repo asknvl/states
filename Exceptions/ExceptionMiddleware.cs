@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using states.Exceptions.Funnels;
 using states.Exceptions.MassActions;
+using states.Services;
 using static states.Exceptions.Funnels.FunnelExceptions;
 
 namespace states.Exceptions
@@ -52,6 +53,10 @@ namespace states.Exceptions
         {
             DomainException => LogLevel.Warning,
             KeyNotFoundException => LogLevel.Warning,
+            // Ручная блокировка/разблокировка лида: бот ещё не поднялся или Telegram отказал —
+            // ожидаемые отказы, оператор просто повторит.
+            BotNotRunningException => LogLevel.Warning,
+            TelegramActionException => LogLevel.Warning,
             _ => LogLevel.Error
         };
 
@@ -138,6 +143,31 @@ namespace states.Exceptions
                     Status = 409,
                     Detail = fc.Message,
                     Instance = ctx.Request.Path
+                },
+
+                // Ручная блокировка/разблокировка: рантайм бота в tgengine не поднят.
+                // Тот же контракт, что у самого tgengine (409 + code=BOT_NOT_RUNNING) —
+                // клиент понимает «подожди и повтори».
+                BotNotRunningException bnr => new ProblemDetails
+                {
+                    Type = "https://httpstatuses.com/409",
+                    Title = "Conflict",
+                    Status = 409,
+                    Detail = bnr.Message,
+                    Instance = ctx.Request.Path,
+                    Extensions = { ["code"] = "BOT_NOT_RUNNING" }
+                },
+
+                // Ручная блокировка/разблокировка: Telegram отказал (FLOOD_WAIT и т.п.).
+                // Статус лида не изменился; 422 — повтор того же запроса сразу бессмысленен.
+                TelegramActionException ta => new ProblemDetails
+                {
+                    Type = "https://httpstatuses.com/422",
+                    Title = "Telegram rejected the operation",
+                    Status = 422,
+                    Detail = ta.Message,
+                    Instance = ctx.Request.Path,
+                    Extensions = { ["telegramErrorCode"] = ta.Code }
                 },
 
                 // Апп-сервисы states кидают его для отсутствующих воронок/флоу/лидов.
