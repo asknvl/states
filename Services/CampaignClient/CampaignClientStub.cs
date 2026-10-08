@@ -33,4 +33,19 @@ public class CampaignClientStub : ICampaignClient
     {
         throw new NotImplementedException();
     }
+
+    public Task<CampaignBindInfoDto?> GetCampaignBindInfo(Guid tenantId, Guid campaignId, CancellationToken ct)
+    {
+        throw new NotImplementedException();
+    }
+
+    public Task<BindLeadResultDto> BindLead(
+        Guid tenantId,
+        Guid campaignId,
+        string leadId,
+        CampaignBindTrafficType trafficType,
+        CancellationToken ct)
+    {
+        throw new NotImplementedException();
+    }
 }

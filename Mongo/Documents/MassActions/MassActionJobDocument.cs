@@ -1,5 +1,6 @@
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
+using states.Services.CampaignService;
 using states.Services.LeadService;
 
 namespace states.Mongo.Documents.MassActions;
@@ -165,6 +166,7 @@ public class MassActionChangesDocument
 [BsonKnownTypes(typeof(SetPositionMoveDocument))]
 [BsonKnownTypes(typeof(RepeatCurrentNodeMoveDocument))]
 [BsonKnownTypes(typeof(NextNodeMoveDocument))]
+[BsonKnownTypes(typeof(BindCampaignMoveDocument))]
 public abstract class MassActionMoveDocument
 {
 }
@@ -199,4 +201,39 @@ public sealed class RepeatCurrentNodeMoveDocument : MassActionMoveDocument
 /// нет граней — лид завершает воронку со статусом Finished).</summary>
 public sealed class NextNodeMoveDocument : MassActionMoveDocument
 {
+}
+
+/// <summary>
+/// Привязать лида к кампании и запустить по её флоу. Кроме выбора оператора
+/// (CampaignId + Flow) несёт снапшот кампании на момент создания задания:
+/// имя и точку входа выбранного флоу — исполнителю не нужно ходить в campaigns
+/// за ними пер-лид (остаётся только пер-лидовая регистрация BindLead).
+/// Лид, уже привязанный к какой-либо кампании, пропускается (Skipped).
+/// </summary>
+public sealed class BindCampaignMoveDocument : MassActionMoveDocument
+{
+    [BsonGuidRepresentation(GuidRepresentation.Standard)]
+    [BsonElement("campaignId")]
+    public Guid CampaignId { get; set; }
+
+    /// <summary>Какой флоу кампании получает лид (выбор оператора).</summary>
+    [BsonElement("flow")]
+    [BsonRepresentation(BsonType.String)]
+    public CampaignBindTrafficType Flow { get; set; }
+
+    [BsonElement("campaignName")]
+    public string CampaignName { get; set; } = default!;
+
+    // Точка входа выбранного флоу (снапшот из campaigns при создании задания)
+    [BsonGuidRepresentation(GuidRepresentation.Standard)]
+    [BsonElement("funnelId")]
+    public Guid FunnelId { get; set; }
+
+    [BsonGuidRepresentation(GuidRepresentation.Standard)]
+    [BsonElement("flowId")]
+    public Guid FlowId { get; set; }
+
+    [BsonGuidRepresentation(GuidRepresentation.Standard)]
+    [BsonElement("nodeId")]
+    public Guid NodeId { get; set; }
 }

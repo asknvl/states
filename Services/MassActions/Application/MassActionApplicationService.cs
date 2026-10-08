@@ -4,6 +4,7 @@ using states.Exceptions.MassActions;
 using states.Mongo.Documents;
 using states.Mongo.Documents.MassActions;
 using states.Mongo.Repositories;
+using states.Services.CampaignService;
 using states.Services.FunnelService.Runtime;
 using states.Services.LeadService;
 using states.Services.TgEngineService;
@@ -26,6 +27,7 @@ public class MassActionApplicationService : IMassActionApplicationService
 
     private readonly IMassActionRepository massActionRepository;
     private readonly ITGEngineClient tgEngineClient;
+    private readonly ICampaignClient campaignClient;
     private readonly IFunnelRuntimeCache funnelCache;
     private readonly ITenantTagsRepository tenantTagsRepository;
     private readonly ILogger<MassActionApplicationService> logger;
@@ -33,12 +35,14 @@ public class MassActionApplicationService : IMassActionApplicationService
     public MassActionApplicationService(
         IMassActionRepository massActionRepository,
         ITGEngineClient tgEngineClient,
+        ICampaignClient campaignClient,
         IFunnelRuntimeCache funnelCache,
         ITenantTagsRepository tenantTagsRepository,
         ILogger<MassActionApplicationService> logger)
     {
         this.massActionRepository = massActionRepository;
         this.tgEngineClient = tgEngineClient;
+        this.campaignClient = campaignClient;
         this.funnelCache = funnelCache;
         this.tenantTagsRepository = tenantTagsRepository;
         this.logger = logger;
@@ -65,6 +69,7 @@ public class MassActionApplicationService : IMassActionApplicationService
                 $"Space {dto.SpaceId} already has a mass action job in progress");
 
         var addTags = await ResolveAddTags(dto.TenantId, dto.Changes.AddTagIds);
+        var bindCampaign = await ResolveBindCampaign(dto, ct);
 
         var resolved = await tgEngineClient.ResolveChatIds(
             new ResolveChatIdsRequestDto(
@@ -105,7 +110,7 @@ public class MassActionApplicationService : IMassActionApplicationService
             Name = dto.Name.Trim(),
             AuthorId = dto.AuthorId,
             AuthorName = dto.AuthorName,
-            Changes = ToDocument(dto.Changes, addTags),
+            Changes = ToDocument(dto.Changes, addTags, bindCampaign),
             Status = MassActionJobStatus.InProgress,
             Progress = new MassActionProgress { Total = targets.Count },
             Filter = SerializeFilter(dto),
@@ -361,6 +366,44 @@ public class MassActionApplicationService : IMassActionApplicationService
         return ids.Select(id => new TagDocument { Id = id, Name = names[id] }).ToList();
     }
 
+    // Привязка к кампании: снапшот кампании (имя + точка входа выбранного флоу) снимается
+    // при создании задания — исполнителю пер-лид остаётся только регистрация BindLead.
+    // Кампания должна существовать (campaigns отдаёт её с Alive-фильтром), принадлежать
+    // спейсу задания, выбранный флоу — быть настроенным, а его воронка — валидной точкой
+    // перемещения (та же проверка, что у setPosition).
+    private async Task<BindCampaignMoveDocument?> ResolveBindCampaign(CreateMassActionJobDto dto, CancellationToken ct)
+    {
+        if (dto.Changes.Move is not BindCampaignMove bind)
+            return null;
+
+        var campaign = await campaignClient.GetCampaignBindInfo(dto.TenantId, bind.CampaignId, ct)
+            ?? throw new MassActionValidationException($"Campaign {bind.CampaignId} not found");
+
+        // Чужой спейс — как несуществующая кампания
+        if (campaign.SpaceId != dto.SpaceId)
+            throw new MassActionValidationException($"Campaign {bind.CampaignId} not found");
+
+        var entry = bind.Flow == CampaignBindTrafficType.Paid
+            ? campaign.PaidFunnelEntry
+            : campaign.OrganicFunnelEntry;
+
+        if (entry is null)
+            throw new MassActionValidationException(
+                $"Campaign {bind.CampaignId} has no {bind.Flow} funnel entry configured");
+
+        ValidatePosition(dto, new SetPositionMove(entry.FunnelId, entry.FlowId, entry.NodeId));
+
+        return new BindCampaignMoveDocument
+        {
+            CampaignId = bind.CampaignId,
+            Flow = bind.Flow,
+            CampaignName = campaign.Name,
+            FunnelId = entry.FunnelId,
+            FlowId = entry.FlowId,
+            NodeId = entry.NodeId
+        };
+    }
+
     // Валидация против кеша воронок — того же источника, по которому исполнитель будет
     // двигать лидов: чего нет в кеше, туда и перенести нельзя.
     private void ValidatePosition(CreateMassActionJobDto dto, SetPositionMove position)
@@ -403,7 +446,10 @@ public class MassActionApplicationService : IMassActionApplicationService
         });
     }
 
-    private static MassActionChangesDocument ToDocument(MassActionChangesDto dto, List<TagDocument> addTags) => new()
+    private static MassActionChangesDocument ToDocument(
+        MassActionChangesDto dto,
+        List<TagDocument> addTags,
+        BindCampaignMoveDocument? bindCampaign) => new()
     {
         Move = dto.Move switch
         {
@@ -411,6 +457,7 @@ public class MassActionApplicationService : IMassActionApplicationService
             SetPositionMove p => new SetPositionMoveDocument { FunnelId = p.FunnelId, FlowId = p.FlowId, NodeId = p.NodeId },
             RepeatCurrentNodeMove => new RepeatCurrentNodeMoveDocument(),
             NextNodeMove => new NextNodeMoveDocument(),
+            BindCampaignMove => bindCampaign!, // собран и провалидирован в ResolveBindCampaign
             _ => throw new MassActionValidationException($"Unsupported move type: {dto.Move.GetType().Name}")
         },
         Status = dto.Status,
@@ -427,6 +474,7 @@ public class MassActionApplicationService : IMassActionApplicationService
             SetPositionMoveDocument p => new SetPositionMove(p.FunnelId, p.FlowId, p.NodeId),
             RepeatCurrentNodeMoveDocument => new RepeatCurrentNodeMove(),
             NextNodeMoveDocument => new NextNodeMove(),
+            BindCampaignMoveDocument b => new BindCampaignMove(b.CampaignId, b.Flow),
             _ => null
         },
         Status = doc.Status,

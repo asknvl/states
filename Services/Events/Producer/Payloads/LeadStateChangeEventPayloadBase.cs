@@ -37,5 +37,13 @@ namespace states.Services.Events.Producer.Payloads
         public RecognitionType VoiceRecognition { get; set; } = RecognitionType.Skip;
 
         public List<Tag> Tags { get; set; } = [];
+
+        // Кампания/источник: раньше ехали только в created-событии (атрибуция один раз при
+        // входе), с массовой привязкой к кампании стали изменяемыми — часть полной проекции.
+        // JSON-имена прежние (campaignId/...): для потребителя контракт created не изменился.
+        public Guid? CampaignId { get; set; }
+        public string? CampaignName { get; set; }
+        public string? SourceId { get; set; }
+        public string? SourceName { get; set; }
     }
 }

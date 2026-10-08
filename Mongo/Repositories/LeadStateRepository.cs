@@ -172,11 +172,8 @@ public class LeadStateRepository : ILeadStateRepository
             // created-событии, а не отдельными LeadTagChanged/LeadPostbackParametersChanged следом:
             // при массовой материализации каждое дополнительное событие на лида кратно раздувает
             // волну outbox → Kafka → tgengine.
+            // campaign/source теперь в базовой проекции — их заполняет FromState
             var created = LeadStateOutboxDocument.FromState<LeadStateCreatedOutboxDocument>(state);
-            created.CampaignId = state.CampaignId;
-            created.CampaignName = state.CampaignName;
-            created.SourceId = state.SourceId;
-            created.SourceName = state.SourceName;
             created.PostbackParameters = state.PostbackParameters;
             created.AdParameters = state.AdParameters;
 
@@ -733,6 +730,51 @@ public class LeadStateRepository : ILeadStateRepository
 
             await outbox.InsertOneAsync(session, tagChanged, cancellationToken: ct);
         }, ct);
+    }
+
+    public async Task<bool> TryBindCampaign(
+        Guid leadStateId,
+        Guid campaignId,
+        string? campaignName,
+        string? sourceId,
+        string? sourceName,
+        CancellationToken ct)
+    {
+        // Гвард в фильтре: привязка возможна только к лиду без кампании (решение
+        // масс-действий: уже привязанный — Skipped, перепривязки нет)
+        var filter = Builders<FunnelLeadState>.Filter.Eq(x => x.Id, leadStateId)
+            & Builders<FunnelLeadState>.Filter.Eq(x => x.CampaignId, null);
+
+        var update = Builders<FunnelLeadState>.Update
+            .Set(x => x.CampaignId, campaignId)
+            .Set(x => x.CampaignName, campaignName)
+            .Set(x => x.SourceId, sourceId)
+            .Set(x => x.SourceName, sourceName)
+            .Inc(x => x.Version, 1);
+
+        var bound = false;
+
+        await InTransaction(async session =>
+        {
+            bound = false;
+
+            var updated = await collection.FindOneAndUpdateAsync(
+                session, filter, update,
+                new FindOneAndUpdateOptions<FunnelLeadState> { ReturnDocument = ReturnDocument.After },
+                ct);
+
+            // null — либо лида нет (вызывающий код прочитал его прямо перед вызовом,
+            // так что фактически «кампания уже стоит», в т.ч. поставленная конкурентно)
+            if (updated is null)
+                return;
+
+            var campaignChanged = LeadStateOutboxDocument.FromState<LeadCampaignChangedOutboxDocument>(updated);
+            await outbox.InsertOneAsync(session, campaignChanged, cancellationToken: ct);
+
+            bound = true;
+        }, ct);
+
+        return bound;
     }
 
     public async Task<bool> ChangeTags(

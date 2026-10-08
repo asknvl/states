@@ -60,6 +60,18 @@ public interface ILeadStateRepository
 
     Task SaveTags(Guid leadStateId, List<Tag> tags, CancellationToken ct);
 
+    // Привязка лида к кампании (масс-действие bindCampaign). Гвард прямо в фильтре:
+    // применяется, только если кампании у стейта ещё нет — false означает «уже привязан»
+    // (цель засчитывается как Skipped), гонка двух джобов исключена на уровне БД.
+    // Транзакция: $set campaign/source + $inc version + campaign-changed событие в outbox.
+    Task<bool> TryBindCampaign(
+        Guid leadStateId,
+        Guid campaignId,
+        string? campaignName,
+        string? sourceId,
+        string? sourceName,
+        CancellationToken ct);
+
     // Атомарное точечное изменение тегов (масс-действия): снять removeTagIds и поставить
     // addTags одним изменением — одна версия, одно событие, одна строка истории. Если менять
     // нечего (ни одного снимаемого нет И все добавляемые уже стоят) — false, без версии и

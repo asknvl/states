@@ -1,4 +1,5 @@
 using System.Text.Json;
+using states.Services.CampaignService;
 using states.Services.LeadService;
 using Swashbuckle.AspNetCore.Filters;
 
@@ -62,6 +63,24 @@ namespace states.Dtos.MassActions.Examples
                 {
                     Move = new NextNodeMove()
                 })
+            };
+
+            yield return new SwaggerExample<CreateMassActionJobDto>
+            {
+                Name = "Bind campaign",
+                Summary = "Привязать лидов к кампании и запустить по её флоу (Paid | Organic)",
+                Description = "Лид без кампании: регистрируется в campaigns (подписки/статистика), получает кампанию " +
+                              "в карточке и входит в воронку выбранного флоу. Уже привязанный к какой-либо кампании — Skipped, " +
+                              "перепривязки нет. Flow выбирает оператор.",
+                Value = Base("Органика в кампанию", new MassActionChangesDto
+                {
+                    Move = new BindCampaignMove(
+                        CampaignId: new Guid("018f4e60-cccc-7000-8000-000000000030"),
+                        Flow: CampaignBindTrafficType.Organic)
+                }, defaultFilter: JsonSerializer.SerializeToElement(new
+                {
+                    leadStatuses = new[] { "Manual" }
+                }))
             };
 
             yield return new SwaggerExample<CreateMassActionJobDto>

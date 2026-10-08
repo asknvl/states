@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using states.Services.CampaignService;
 using states.Services.LeadService;
 
 namespace states.Dtos.MassActions;
@@ -32,6 +33,7 @@ public sealed class MassActionChangesDto
 [JsonDerivedType(typeof(SetPositionMove), "setPosition")]
 [JsonDerivedType(typeof(RepeatCurrentNodeMove), "repeatCurrentNode")]
 [JsonDerivedType(typeof(NextNodeMove), "nextNode")]
+[JsonDerivedType(typeof(BindCampaignMove), "bindCampaign")]
 public abstract record MassActionMove;
 
 /// <summary>Поставить лида на конкретную ноду. Лид уже на ней — Unchanged (без перезапуска действий).</summary>
@@ -45,3 +47,12 @@ public sealed record RepeatCurrentNodeMove : MassActionMove;
 
 /// <summary>Перейти на следующую ноду по исходящим граням текущей.</summary>
 public sealed record NextNodeMove : MassActionMove;
+
+/// <summary>
+/// Привязать лида к кампании и запустить по её флоу. Flow (Paid | Organic) выбирает
+/// оператор. Лид, уже привязанный к какой-либо кампании, пропускается (Skipped) —
+/// перепривязки нет. Лид регистрируется и в campaigns (подписки/статистика).
+/// </summary>
+public sealed record BindCampaignMove(
+    Guid CampaignId,
+    CampaignBindTrafficType Flow) : MassActionMove;

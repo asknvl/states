@@ -2,6 +2,7 @@ using MongoDB.Driver;
 using states.Mongo.Documents;
 using states.Mongo.Documents.MassActions;
 using states.Mongo.Repositories;
+using states.Services.CampaignService;
 using states.Services.LeadService;
 using states.Services.TgEngineService;
 
@@ -27,17 +28,20 @@ public class MassActionExecutor : IMassActionExecutor
     private readonly ILeadStateRepository leadStateRepository;
     private readonly ILeadProgressionService progressionService;
     private readonly ITGEngineClient tgEngineClient;
+    private readonly ICampaignClient campaignClient;
     private readonly ILogger<MassActionExecutor> logger;
 
     public MassActionExecutor(
         ILeadStateRepository leadStateRepository,
         ILeadProgressionService progressionService,
         ITGEngineClient tgEngineClient,
+        ICampaignClient campaignClient,
         ILogger<MassActionExecutor> logger)
     {
         this.leadStateRepository = leadStateRepository;
         this.progressionService = progressionService;
         this.tgEngineClient = tgEngineClient;
+        this.campaignClient = campaignClient;
         this.logger = logger;
     }
 
@@ -51,6 +55,13 @@ public class MassActionExecutor : IMassActionExecutor
             return MassActionTargetStatus.Skipped;
 
         var changes = job.Changes;
+
+        // Привязка к кампании работает только по «свободным» лидам: уже привязанный к
+        // какой-либо кампании пропускается целиком, остальные части действия к нему
+        // тоже не применяются (решение: перепривязки нет).
+        if (changes.Move is BindCampaignMoveDocument && leadState.CampaignId != null)
+            return MassActionTargetStatus.Skipped;
+
         var changed = false;
 
         changed |= await ApplyMove(job.TenantId, changes.Move, leadState, ct);
@@ -131,9 +142,38 @@ public class MassActionExecutor : IMassActionExecutor
                 await progressionService.TransitionToNextNode(leadState.Id, ct);
                 return true;
 
+            case BindCampaignMoveDocument bind:
+                return await BindCampaign(tenantId, bind, leadState, ct);
+
             default:
                 throw new InvalidOperationException($"Unsupported mass action move: {move.GetType().Name}");
         }
+    }
+
+    // Порядок: регистрация в campaigns (статистика/подписки) → привязка в states (campaign-поля
+    // + campaign-changed событие) → вход в воронку кампании (событие позиции уедет уже со свежей
+    // кампанией в снапшоте). Повтор после reclaim безвреден: campaigns отвечает AlreadyBound,
+    // TryBindCampaign с гвардом вернёт false, и цель закончится как Unchanged.
+    private async Task<bool> BindCampaign(Guid tenantId, BindCampaignMoveDocument bind, FunnelLeadState leadState, CancellationToken ct)
+    {
+        var result = await campaignClient.BindLead(tenantId, bind.CampaignId, leadState.LeadId, bind.Flow, ct);
+
+        // campaigns не знает этот leadId (лид рождён вне campaigns: синтетика PATCH-ручки,
+        // старая миграция) — без регистрации не было бы ни статистики, ни атрибуции
+        // постбэков, поэтому честный Failed с кодом, а не тихая полупривязка
+        if (result.Status == BindLeadStatus.UnknownLead)
+            throw new InvalidOperationException(
+                $"LEAD_UNKNOWN_TO_CAMPAIGNS: lead '{leadState.LeadId}' is not known to the campaigns service");
+
+        // Источник не ставим: лид пришёл не по ссылке кампании, клика у него нет
+        var bound = await leadStateRepository.TryBindCampaign(
+            leadState.Id, bind.CampaignId, bind.CampaignName, sourceId: null, sourceName: null, ct);
+
+        if (!bound)
+            return false; // гонка: кампания появилась между чтением стейта и записью
+
+        await SetPosition(tenantId, leadState, bind.FunnelId, bind.FlowId, bind.NodeId, ct);
+        return true;
     }
 
     private async Task SetPosition(Guid tenantId, FunnelLeadState leadState, Guid funnelId, Guid flowId, Guid nodeId, CancellationToken ct)

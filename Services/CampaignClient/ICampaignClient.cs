@@ -27,4 +27,28 @@ public interface ICampaignClient
         PostbackEventType postbackEventType,
         int depositCount,
         CancellationToken ct);
+
+    /// <summary>
+    /// Кампания для привязки лидов (масс-действие bindCampaign): имя + точки входа
+    /// Paid/Organic. null — не найдена или удалена (campaigns отдаёт её с Alive-фильтром).
+    /// </summary>
+    Task<CampaignBindInfoDto?> GetCampaignBindInfo(Guid tenantId, Guid campaignId, CancellationToken ct);
+
+    /// <summary>
+    /// Регистрирует существующего лида states в кампании (статистика/подписки campaigns).
+    /// Идемпотентен: повтор по уже привязанному — AlreadyBound.
+    /// </summary>
+    Task<BindLeadResultDto> BindLead(
+        Guid tenantId,
+        Guid campaignId,
+        string leadId,
+        CampaignBindTrafficType trafficType,
+        CancellationToken ct);
+}
+
+/// <summary>Какой флоу кампании получает привязанный лид (выбирает оператор в UI).</summary>
+public enum CampaignBindTrafficType
+{
+    Paid,
+    Organic
 }
