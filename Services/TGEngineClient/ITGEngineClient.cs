@@ -97,4 +97,11 @@ public interface ITGEngineClient
     Task<ResolveChatIdsResponseDto> ResolveChatIds(
         ResolveChatIdsRequestDto request,
         CancellationToken ct);
+
+    /// <summary>
+    /// Идентичность чата (бот/спейс/глобальный и внешний id юзера) — bindCampaign заводит
+    /// по ней лида чату без lead state. null — чат не найден (удалён между резолвом и
+    /// исполнением).
+    /// </summary>
+    Task<ChatInfoDto?> GetChatInfo(Guid chatId, CancellationToken ct);
 }

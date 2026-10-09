@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace states.Services.TGEngineClient.Dtos;
 
@@ -22,3 +23,22 @@ public sealed record ResolveChatIdsRequestDto(
 public sealed record ResolveChatIdsResponseDto(
     int Total,
     List<Guid> ChatIds);
+
+/// <summary>
+/// Срез GET /chats/{chatId} tgengine (лишние поля ответа игнорируются): идентичность чата
+/// для заведения лида чату без lead state (bindCampaign). GlobalId юзера — тот же, что в
+/// событиях подписки, по нему campaigns ведёт своих лидов.
+/// </summary>
+public sealed record ChatInfoDto(
+    Guid Id,
+    Guid TenantId,
+    Guid SpaceId,
+    Guid BotId,
+    ChatUserInfoDto User);
+
+public sealed record ChatUserInfoDto(
+    Guid GlobalId,
+
+    // Id юзера во внешнем мессенджере (у tgengine в ответе — telegramId): становится
+    // ExternalId создаваемого лида, его читает макрос {externalId} в текстах и вебхуках
+    [property: JsonPropertyName("telegramId")] long ExternalId);

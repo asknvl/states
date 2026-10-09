@@ -42,8 +42,10 @@ public class CampaignClientStub : ICampaignClient
     public Task<BindLeadResultDto> BindLead(
         Guid tenantId,
         Guid campaignId,
-        string leadId,
         CampaignBindTrafficType trafficType,
+        string? leadId,
+        Guid? globalId,
+        Guid? botId,
         CancellationToken ct)
     {
         throw new NotImplementedException();

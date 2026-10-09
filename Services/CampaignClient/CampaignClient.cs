@@ -110,8 +110,10 @@ public class CampaignClient(HttpClient http, ILogger<CampaignClient> logger) : I
     public async Task<BindLeadResultDto> BindLead(
         Guid tenantId,
         Guid campaignId,
-        string leadId,
         CampaignBindTrafficType trafficType,
+        string? leadId,
+        Guid? globalId,
+        Guid? botId,
         CancellationToken ct)
     {
         var url = "/leads/bind";
@@ -124,8 +126,10 @@ public class CampaignClient(HttpClient http, ILogger<CampaignClient> logger) : I
             {
                 tenantId,
                 campaignId,
+                trafficType = trafficType.ToString(),
                 leadId,
-                trafficType = trafficType.ToString()
+                globalId,
+                botId
             }, ct);
         }
         catch (Exception ex)

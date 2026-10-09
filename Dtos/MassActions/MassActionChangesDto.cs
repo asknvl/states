@@ -51,7 +51,9 @@ public sealed record NextNodeMove : MassActionMove;
 /// <summary>
 /// Привязать лида к кампании и запустить по её флоу. Flow (Paid | Organic) выбирает
 /// оператор. Лид, уже привязанный к какой-либо кампании, пропускается (Skipped) —
-/// перепривязки нет. Лид регистрируется и в campaigns (подписки/статистика).
+/// перепривязки нет. Лид регистрируется и в campaigns (подписки/статистика); чату
+/// вовсе без лида (трафик до настройки кампании) лид создаётся с нуля — leadId выдаёт
+/// campaigns, вход обычным EnterFunnel.
 /// </summary>
 public sealed record BindCampaignMove(
     Guid CampaignId,

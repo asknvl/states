@@ -35,14 +35,18 @@ public interface ICampaignClient
     Task<CampaignBindInfoDto?> GetCampaignBindInfo(Guid tenantId, Guid campaignId, CancellationToken ct);
 
     /// <summary>
-    /// Регистрирует существующего лида states в кампании (статистика/подписки campaigns).
+    /// Регистрирует лида в кампании (статистика/подписки campaigns). Человек задаётся одним
+    /// из способов: leadId (states-лид существует) либо globalId+botId (чат без lead state —
+    /// campaigns переиспользует или заводит своего лида и возвращает его leadId).
     /// Идемпотентен: повтор по уже привязанному — AlreadyBound.
     /// </summary>
     Task<BindLeadResultDto> BindLead(
         Guid tenantId,
         Guid campaignId,
-        string leadId,
         CampaignBindTrafficType trafficType,
+        string? leadId,
+        Guid? globalId,
+        Guid? botId,
         CancellationToken ct);
 }
 

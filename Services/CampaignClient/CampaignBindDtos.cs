@@ -28,4 +28,7 @@ public enum BindLeadStatus
     UnknownLead
 }
 
-public sealed record BindLeadResultDto(BindLeadStatus Status);
+/// <summary>LeadId заполнен при Bound/AlreadyBound — по нему states создаёт lead state чату без лида.</summary>
+public sealed record BindLeadResultDto(
+    BindLeadStatus Status,
+    string? LeadId = null);

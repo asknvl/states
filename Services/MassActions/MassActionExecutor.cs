@@ -1,4 +1,5 @@
 using MongoDB.Driver;
+using states.Dtos.Leads;
 using states.Mongo.Documents;
 using states.Mongo.Documents.MassActions;
 using states.Mongo.Repositories;
@@ -48,13 +49,21 @@ public class MassActionExecutor : IMassActionExecutor
     public async Task<MassActionTargetStatus> Execute(MassActionJobDocument job, MassActionTargetDocument target, CancellationToken ct)
     {
         var leadState = await leadStateRepository.GetLeadStateByChatId(job.TenantId, target.ChatId, ct);
-
-        // Чат без lead state пропускаем: синтетический Manual-лид (как делает PATCH-ручка)
-        // на массовой выборке наплодил бы десятки тысяч пустых стейтов.
-        if (leadState is null)
-            return MassActionTargetStatus.Skipped;
-
         var changes = job.Changes;
+
+        if (leadState is null)
+        {
+            // Стандартный кейс bindCampaign: трафик пришёл на бота без настроенной кампании —
+            // лид не рождался вовсе. Заводим его полноценно: лид в campaigns (leadId оттуда) +
+            // обычный вход в воронку выбранного флоу — дальше он неотличим от атрибутированного,
+            // кроме пустых полей атрибуции (клик/источник/adParameters).
+            if (changes.Move is BindCampaignMoveDocument bindForNew)
+                return await BindCampaignCreatingLead(job.TenantId, bindForNew, target.ChatId, ct);
+
+            // Остальным действиям чат без lead state пропускаем: синтетический Manual-лид
+            // (как делает PATCH-ручка) на массовой выборке наплодил бы десятки тысяч пустых стейтов.
+            return MassActionTargetStatus.Skipped;
+        }
 
         // Привязка к кампании работает только по «свободным» лидам: уже привязанный к
         // какой-либо кампании пропускается целиком, остальные части действия к нему
@@ -156,7 +165,9 @@ public class MassActionExecutor : IMassActionExecutor
     // TryBindCampaign с гвардом вернёт false, и цель закончится как Unchanged.
     private async Task<bool> BindCampaign(Guid tenantId, BindCampaignMoveDocument bind, FunnelLeadState leadState, CancellationToken ct)
     {
-        var result = await campaignClient.BindLead(tenantId, bind.CampaignId, leadState.LeadId, bind.Flow, ct);
+        var result = await campaignClient.BindLead(
+            tenantId, bind.CampaignId, bind.Flow,
+            leadId: leadState.LeadId, globalId: null, botId: null, ct);
 
         // campaigns не знает этот leadId (лид рождён вне campaigns: синтетика PATCH-ручки,
         // старая миграция) — без регистрации не было бы ни статистики, ни атрибуции
@@ -174,6 +185,49 @@ public class MassActionExecutor : IMassActionExecutor
 
         await SetPosition(tenantId, leadState, bind.FunnelId, bind.FlowId, bind.NodeId, ct);
         return true;
+    }
+
+    // Чат без lead state: лид заводится с нуля — campaigns создаёт (или переиспользует) своего
+    // лида человека и отдаёт leadId, states входит в воронку выбранного флоу обычным EnterFunnel —
+    // тот же путь, что при живом входе: created-событие с кампанией, таски entry-ноды, статус от
+    // ноды. Повтор после reclaim безвреден: lead state уже существует → цель уйдёт по обычной
+    // ветке и закончится Skipped («уже привязан»).
+    private async Task<MassActionTargetStatus> BindCampaignCreatingLead(
+        Guid tenantId,
+        BindCampaignMoveDocument bind,
+        Guid chatId,
+        CancellationToken ct)
+    {
+        var chat = await tgEngineClient.GetChatInfo(chatId, ct)
+            ?? throw new InvalidOperationException(
+                $"CHAT_NOT_FOUND: chat '{chatId}' no longer exists in tgengine");
+
+        var result = await campaignClient.BindLead(
+            tenantId, bind.CampaignId, bind.Flow,
+            leadId: null, globalId: chat.User.GlobalId, botId: chat.BotId, ct);
+
+        if (string.IsNullOrWhiteSpace(result.LeadId))
+            throw new InvalidOperationException(
+                $"CAMPAIGNS_RETURNED_NO_LEAD_ID: bind of chat '{chatId}' returned status {result.Status} without a leadId");
+
+        await progressionService.EnterFunnel(new EnterFunnelRequest(
+            TenantId: tenantId,
+            SpaceId: chat.SpaceId,
+            BotId: chat.BotId,
+            ChatId: chatId,
+            ExternalId: chat.User.ExternalId.ToString(),
+            LeadId: result.LeadId,
+            CampaignId: bind.CampaignId,
+            CampaignName: bind.CampaignName,
+            SourceId: null,
+            SourceName: null,
+            FunnelId: bind.FunnelId,
+            FlowId: bind.FlowId,
+            NodeId: bind.NodeId,
+            StartParameter: null,
+            MigrationFrom: null), ct);
+
+        return MassActionTargetStatus.Succeeded;
     }
 
     private async Task SetPosition(Guid tenantId, FunnelLeadState leadState, Guid funnelId, Guid flowId, Guid nodeId, CancellationToken ct)
