@@ -4,6 +4,7 @@ using states.Mongo.Documents;
 using states.Services.FunnelService.Application;
 using states.Mongo.Documents.Folders;
 using states.Mongo.Documents.LeadEvents;
+using states.Mongo.Documents.MassActions;
 using states.Mongo.Documents.Outbox;
 using states.Mongo.Documents.TenantTags;
 
@@ -36,6 +37,10 @@ namespace states.Mongo
             await CreatePushTasksIndexes(ct);
             await CreateLeadEventsCollection(ct);
             await CreateLeadEventsIndexes(ct);
+            await CreateMassActionJobsCollection(ct);
+            await CreateMassActionJobsIndexes(ct);
+            await CreateMassActionTargetsCollection(ct);
+            await CreateMassActionTargetsIndexes(ct);
         }
 
         #region collections
@@ -118,6 +123,22 @@ namespace states.Mongo
             if (collectionNames.Contains("lead_events"))
                 return;
             await database.CreateCollectionAsync("lead_events", cancellationToken: ct);
+        }
+
+        private async Task CreateMassActionJobsCollection(CancellationToken ct)
+        {
+            var collectionNames = await database.ListCollectionNames().ToListAsync(ct);
+            if (collectionNames.Contains("mass_action_jobs"))
+                return;
+            await database.CreateCollectionAsync("mass_action_jobs", cancellationToken: ct);
+        }
+
+        private async Task CreateMassActionTargetsCollection(CancellationToken ct)
+        {
+            var collectionNames = await database.ListCollectionNames().ToListAsync(ct);
+            if (collectionNames.Contains("mass_action_targets"))
+                return;
+            await database.CreateCollectionAsync("mass_action_targets", cancellationToken: ct);
         }
 
         #region indexes
@@ -489,6 +510,89 @@ namespace states.Mongo
                         Unique = true,
                         PartialFilterExpression = Builders<LeadEventBaseDocument>.Filter.Exists("eventId"),
                         Name = "unique_external_eventId_per_tenant"
+                    })
+            };
+
+            await collection.Indexes.CreateManyAsync(indexes, cancellationToken: ct);
+        }
+
+        private async Task CreateMassActionJobsIndexes(CancellationToken ct)
+        {
+            var collection = database.GetCollection<MassActionJobDocument>("mass_action_jobs");
+
+            var indexes = new List<CreateIndexModel<MassActionJobDocument>>
+            {
+                // SearchJobs: (tenantId, spaceId) — скоуп доступа, keyset-курсор по _id desc
+                // (In по spaceId + сортировка по _id: Mongo мёржит ветки индекса, residual
+                // остаётся только фильтр по статусу — коллекция заданий маленькая)
+                new CreateIndexModel<MassActionJobDocument>(
+                    Builders<MassActionJobDocument>.IndexKeys
+                        .Ascending(x => x.TenantId)
+                        .Ascending(x => x.SpaceId)
+                        .Descending(x => x.Id)),
+
+                // GetActiveJobs / GetCancelledUnpurgedJobs / HasActiveJob — коллекция маленькая,
+                // одного индекса по статусу достаточно
+                new CreateIndexModel<MassActionJobDocument>(
+                    Builders<MassActionJobDocument>.IndexKeys
+                        .Ascending(x => x.Status)),
+
+                // Идемпотентность создания: unique + PARTIAL по $type string — документы без
+                // ключа (создание без защиты от дабл-сабмита) в индекс не попадают вовсе
+                // (тот же приём, что unique_source_folder_per_funnel выше: $type, не $exists,
+                // чтобы явный null от ручной правки тоже не попал под ограничение)
+                new CreateIndexModel<MassActionJobDocument>(
+                    Builders<MassActionJobDocument>.IndexKeys
+                        .Ascending("tenantId")
+                        .Ascending("idempotencyKey"),
+                    new CreateIndexOptions<MassActionJobDocument>
+                    {
+                        Unique = true,
+                        PartialFilterExpression = Builders<MassActionJobDocument>.Filter.Type("idempotencyKey", BsonType.String),
+                        Name = "unique_idempotency_key_per_tenant"
+                    })
+            };
+
+            await collection.Indexes.CreateManyAsync(indexes, cancellationToken: ct);
+        }
+
+        private async Task CreateMassActionTargetsIndexes(CancellationToken ct)
+        {
+            var collection = database.GetCollection<MassActionTargetDocument>("mass_action_targets");
+
+            var indexes = new List<CreateIndexModel<MassActionTargetDocument>>
+            {
+                // ClaimNextTarget: фильтр (jobId, status=Pending) + сортировка по _id — первый матч
+                // забирается без in-memory сортировки; он же кроет CountTargets и SearchTargets
+                new CreateIndexModel<MassActionTargetDocument>(
+                    Builders<MassActionTargetDocument>.IndexKeys
+                        .Ascending(x => x.JobId)
+                        .Ascending(x => x.Status)
+                        .Ascending(x => x.Id)),
+
+                // Идемпотентность вставки целей: повтор пачки после обрыва (или повтор создания
+                // с тем же jobId) не плодит дублей — InsertMany ordered:false глотает E11000
+                new CreateIndexModel<MassActionTargetDocument>(
+                    Builders<MassActionTargetDocument>.IndexKeys
+                        .Ascending(x => x.JobId)
+                        .Ascending(x => x.ChatId),
+                    new CreateIndexOptions { Unique = true, Name = "unique_chat_per_job" }),
+
+                // ReclaimStuckTargets: глобальный проход по зависшим InProgress
+                new CreateIndexModel<MassActionTargetDocument>(
+                    Builders<MassActionTargetDocument>.IndexKeys
+                        .Ascending(x => x.Status)
+                        .Ascending(x => x.ClaimedAt)),
+
+                // TTL 90 дней по createdAt (не processedAt): уходят и осиротевшие цели упавшего
+                // создания, которых никто не обработает. При изменении срока Mongo кинет
+                // IndexOptionsConflict — сначала дропнуть по имени (см. ttl_finished_action_tasks)
+                new CreateIndexModel<MassActionTargetDocument>(
+                    Builders<MassActionTargetDocument>.IndexKeys.Ascending(x => x.CreatedAt),
+                    new CreateIndexOptions
+                    {
+                        ExpireAfter = TimeSpan.FromDays(90),
+                        Name = "ttl_mass_action_targets"
                     })
             };
 

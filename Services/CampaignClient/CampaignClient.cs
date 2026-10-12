@@ -79,4 +79,70 @@ public class CampaignClient(HttpClient http, ILogger<CampaignClient> logger) : I
 
         return await JsonSerializer.DeserializeAsync<EntryPointDto>(stream, JsonOptions, ct);
     }
+
+    public async Task<CampaignBindInfoDto?> GetCampaignBindInfo(Guid tenantId, Guid campaignId, CancellationToken ct)
+    {
+        var url = $"/campaigns/{campaignId}?tenantId={tenantId}";
+
+        HttpResponseMessage response;
+
+        try
+        {
+            response = await http.GetAsync(url, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "CampaignClient request failed: {Url}", url);
+            throw;
+        }
+
+        // 404 — не существует, чужая или удалена (Alive-фильтр campaigns)
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
+
+        response.EnsureSuccessStatusCode();
+
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+
+        return await JsonSerializer.DeserializeAsync<CampaignBindInfoDto>(stream, JsonOptions, ct);
+    }
+
+    public async Task<BindLeadResultDto> BindLead(
+        Guid tenantId,
+        Guid campaignId,
+        CampaignBindTrafficType trafficType,
+        string? leadId,
+        Guid? globalId,
+        Guid? botId,
+        CancellationToken ct)
+    {
+        var url = "/leads/bind";
+
+        HttpResponseMessage response;
+
+        try
+        {
+            response = await http.PostAsJsonAsync(url, new
+            {
+                tenantId,
+                campaignId,
+                trafficType = trafficType.ToString(),
+                leadId,
+                globalId,
+                botId
+            }, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "CampaignClient request failed: {Url}", url);
+            throw;
+        }
+
+        response.EnsureSuccessStatusCode();
+
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+
+        return await JsonSerializer.DeserializeAsync<BindLeadResultDto>(stream, JsonOptions, ct)
+            ?? throw new InvalidOperationException("BindLead returned null");
+    }
 }

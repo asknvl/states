@@ -59,6 +59,28 @@ public interface ILeadStateRepository
     Task SetIsTranslatorOn(Guid leadStateId, bool? isInputTranslatorOn, bool? isOutputTranslatorOn, CancellationToken ct);
 
     Task SaveTags(Guid leadStateId, List<Tag> tags, CancellationToken ct);
+
+    // Привязка лида к кампании (масс-действие bindCampaign). Гвард прямо в фильтре:
+    // применяется, только если кампании у стейта ещё нет — false означает «уже привязан»
+    // (цель засчитывается как Skipped), гонка двух джобов исключена на уровне БД.
+    // Транзакция: $set campaign/source + $inc version + campaign-changed событие в outbox.
+    Task<bool> TryBindCampaign(
+        Guid leadStateId,
+        Guid campaignId,
+        string? campaignName,
+        string? sourceId,
+        string? sourceName,
+        CancellationToken ct);
+
+    // Атомарное точечное изменение тегов (масс-действия): снять removeTagIds и поставить
+    // addTags одним изменением — одна версия, одно событие, одна строка истории. Если менять
+    // нечего (ни одного снимаемого нет И все добавляемые уже стоят) — false, без версии и
+    // без события: на 100к целей холостые события засорили бы outbox и истории чатов.
+    Task<bool> ChangeTags(
+        Guid leadStateId,
+        IReadOnlyCollection<Guid> removeTagIds,
+        IReadOnlyCollection<Tag> addTags,
+        CancellationToken ct);
     Task UpdateLeadStateStatusByChatId(Guid chatId, LeadFunnelStatus status, CancellationToken ct);
 
     // Атомарно помечает первый контакт лида (FirstContactAt == null → now). Возвращает обновлённый
@@ -71,8 +93,13 @@ public interface ILeadStateRepository
 
     // Чат может числиться в нескольких lead states (повторные входы в воронки) —
     // блокировка/разблокировка обрабатывает все; возвращаются реально изменённые.
+    // MarkBlockedByChatId/UnblockByChatId — Lead-блок (лид сам заблокировал бота,
+    // снимается его же входящим сообщением); Manually-варианты — операторский блок
+    // (BlockedBy=Operator), который входящее не снимает.
     Task<List<FunnelLeadState>> MarkBlockedByChatId(Guid chatId, CancellationToken ct);
     Task<List<FunnelLeadState>> UnblockByChatId(Guid tenantId, Guid botId, Guid chatId, CancellationToken ct);
+    Task<List<FunnelLeadState>> MarkBlockedManuallyByChatId(Guid chatId, CancellationToken ct);
+    Task<List<FunnelLeadState>> UnblockManuallyByChatId(Guid chatId, Guid targetLeadStateId, LeadFunnelStatus targetStatus, CancellationToken ct);
     Task ResetCurrentNodeActions(Guid leadStateId, List<ActionStatusEntry> actions, CancellationToken ct);
 
     Task<bool> AreAllActionsFinished(Guid leadStateId, Guid nodeId, CancellationToken ct);

@@ -84,10 +84,6 @@ public sealed class OutboxWorkerService(
                             ChatId: created.ChatId,
                             LeadId: created.LeadId,
                             Version: created.Version,
-                            CampaignId: created.CampaignId,
-                            CampaignName: created.CampaignName,
-                            SourceId: created.SourceId,
-                            SourceName: created.SourceName,
                             PostbackParameters: created.PostbackParameters is { Count: > 0 }
                                 ? created.PostbackParameters
                                 : null,
@@ -97,6 +93,20 @@ public sealed class OutboxWorkerService(
                         created);
 
                     await eventService.Publish(new LeadStateCreatedEvent(scp), ct);
+                    break;
+
+                case LeadCampaignChangedOutboxDocument campaign:
+
+                    var lcc = WithProjection(new LeadCampaignChangedPayload(
+                            campaign.TenantId,
+                            campaign.SpaceId,
+                            campaign.BotId,
+                            campaign.ChatId,
+                            campaign.LeadId,
+                            campaign.Version),
+                        campaign);
+
+                    await eventService.Publish(new LeadCampaignChangedEvent(lcc), ct);
                     break;
 
                 case LeadStatusChangedOutboxDocument status:
@@ -288,6 +298,10 @@ public sealed class OutboxWorkerService(
         payload.VideoRecognition = doc.VideoRecognition;
         payload.VoiceRecognition = doc.VoiceRecognition;
         payload.Tags = doc.Tags.Select(t => t.ToDto()!).ToList();
+        payload.CampaignId = doc.CampaignId;
+        payload.CampaignName = doc.CampaignName;
+        payload.SourceId = doc.SourceId;
+        payload.SourceName = doc.SourceName;
         return payload;
     }
 

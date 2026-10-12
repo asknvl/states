@@ -16,6 +16,7 @@ namespace states.Mongo.Documents.Outbox;
     typeof(LeadTranslatorChangedOutboxDocument),
     typeof(LeadPostbackParametersChangedOutboxDocument),
     typeof(LeadDepositChangedOutboxDocument),
+    typeof(LeadCampaignChangedOutboxDocument),
     typeof(LeadConversionOutboxDocument))]
 public abstract class OutboxDocument
 {
@@ -104,6 +105,22 @@ public abstract class LeadStateOutboxDocument : OutboxDocument
     [BsonElement("tags")]
     public List<TagDocument> Tags { get; set; } = [];
 
+    // Кампания/источник — часть проекции lead_infos: раньше ехали только в created-событии
+    // (атрибуция происходила ровно один раз), с появлением массовой привязки к кампании
+    // стали изменяемыми — как и остальные поля базы, едут в каждом событии и применяются
+    // полным снапшотом. BSON-имена прежние — старые created-документы читаются как есть.
+    [BsonElement("campaignId")]
+    public Guid? CampaignId { get; set; }
+
+    [BsonElement("campaignName")]
+    public string? CampaignName { get; set; }
+
+    [BsonElement("sourceId")]
+    public string? SourceId { get; set; }
+
+    [BsonElement("sourceName")]
+    public string? SourceName { get; set; }
+
     /// <summary>
     /// Документ события с идентичностью и полной проекцией из состояния лида после мутации.
     /// Специфичные поля наследника вызывающий проставляет сам.
@@ -130,24 +147,16 @@ public abstract class LeadStateOutboxDocument : OutboxDocument
         PhotoRecognition = state.PhotoRecognition,
         VideoRecognition = state.VideoRecognition,
         VoiceRecognition = state.VoiceRecognition,
-        Tags = state.Tags ?? []
+        Tags = state.Tags ?? [],
+        CampaignId = state.CampaignId,
+        CampaignName = state.CampaignName,
+        SourceId = state.SourceId,
+        SourceName = state.SourceName
     };
 }
 
 public sealed class LeadStateCreatedOutboxDocument : LeadStateOutboxDocument
 {
-    [BsonElement("campaignId")]
-    public Guid? CampaignId { get; set; }
-
-    [BsonElement("campaignName")]
-    public string? CampaignName { get; set; }
-
-    [BsonElement("sourceId")]
-    public string? SourceId { get; set; }
-
-    [BsonElement("sourceName")]
-    public string? SourceName { get; set; }
-
     // Начальные postback-параметры лида (обычно custom fields миграции) — едут внутри
     // created-события, а не отдельным LeadPostbackParametersChanged (см. CreateLeadState).
     [BsonElement("postbackParameters")]
@@ -184,6 +193,14 @@ public sealed class LeadPostbackParametersChangedOutboxDocument : LeadStateOutbo
 {
     [BsonElement("postbackParameters")]
     public Dictionary<string, string> PostbackParameters { get; set; } = [];
+}
+
+/// <summary>
+/// Лид привязан к кампании (массовое действие bindCampaign): campaign/source уже в базовой
+/// проекции, маркер нужен потребителю только для текста системного сообщения.
+/// </summary>
+public sealed class LeadCampaignChangedOutboxDocument : LeadStateOutboxDocument
+{
 }
 
 public sealed class LeadDepositChangedOutboxDocument : LeadStateOutboxDocument

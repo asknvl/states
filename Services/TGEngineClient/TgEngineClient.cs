@@ -86,6 +86,30 @@ public class TGEngineClient : ITGEngineClient
         await PostAsync("/actions/read", body, chatId, ct);
     }
 
+    public async Task BlockPeer(
+        Guid tenantId,
+        Guid spaceId,
+        Guid botId,
+        Guid chatId,
+        CancellationToken ct)
+    {
+        var body = new SetPeerBlockDto(tenantId, spaceId, botId, chatId);
+
+        await PostAsync("/actions/block", body, chatId, ct);
+    }
+
+    public async Task UnblockPeer(
+        Guid tenantId,
+        Guid spaceId,
+        Guid botId,
+        Guid chatId,
+        CancellationToken ct)
+    {
+        var body = new SetPeerBlockDto(tenantId, spaceId, botId, chatId);
+
+        await PostAsync("/actions/unblock", body, chatId, ct);
+    }
+
     public async Task<List<ChatContextMessageDto>> GetContextMessages(
         Guid tenantId,
         Guid botId,
@@ -195,6 +219,49 @@ public class TGEngineClient : ITGEngineClient
 
         return await response.Content.ReadFromJsonAsync<DeletePresetsByFolderResultDto>(ct)
             ?? throw new InvalidOperationException("DeletePresetsByFolder returned null");
+    }
+
+    public async Task<ResolveChatIdsResponseDto> ResolveChatIds(
+        ResolveChatIdsRequestDto request,
+        CancellationToken ct)
+    {
+        var response = await PostAsync("/chats/v2/resolve-ids", request, Guid.Empty, ct, clientErrorsAsDomain: true);
+
+        return await response.Content.ReadFromJsonAsync<ResolveChatIdsResponseDto>(ct)
+            ?? throw new InvalidOperationException("ResolveChatIds returned null");
+    }
+
+    public async Task<ChatInfoDto?> GetChatInfo(Guid chatId, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(requestTimeout);
+
+        HttpResponseMessage response;
+
+        try
+        {
+            response = await http.GetAsync($"/chats/{chatId}", cts.Token);
+        }
+        catch (HttpRequestException ex)
+        {
+            logger.LogError(ex, "TgEngineClient /chats/{ChatId} request failed", chatId);
+            throw new TransientActionException($"TgEngineClient /chats/{chatId} request failed: {ex.Message}", ex);
+        }
+        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError(ex,
+                "TgEngineClient /chats/{ChatId} request timed out after {TimeoutSeconds}s",
+                chatId, requestTimeout.TotalSeconds);
+            throw new TransientActionException(
+                $"TgEngineClient /chats/{chatId} request timed out after {requestTimeout.TotalSeconds:0}s", ex);
+        }
+
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            return null;
+
+        response.EnsureSuccessStatusCode();
+
+        return await response.Content.ReadFromJsonAsync<ChatInfoDto>(ct);
     }
 
     private async Task<HttpResponseMessage> PostAsync<TRequest>(

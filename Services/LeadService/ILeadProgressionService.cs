@@ -18,6 +18,11 @@ public interface ILeadProgressionService
     Task ExecuteTransitionByEdge(Guid leadStateId, Guid edgeId, CancellationToken ct);
     Task UpdateLeadStateByChatId(Guid tenantId, Guid spaceId, Guid botId, Guid chatId, SetLeadStateRequest dto, CancellationToken ct);
 
+    // Ручная установка статуса по id стейта: Manual/Error дополнительно отменяют всю
+    // ожидающую автоматику лида (экшены, пуши, отложенную прочитку). Общий путь для
+    // PATCH-ручки и масс-действий.
+    Task SetLeadStateStatus(Guid leadStateId, LeadFunnelStatus status, CancellationToken ct);
+
     // Разовый бэкфилл: переотправляет депозитные события по всем лидам с депозитами, чтобы
     // заполнить lead_deposits в tgengine. Идемпотентно (upsert last-write-wins). Возвращает
     // число обработанных лидов.

@@ -2,6 +2,7 @@
 using states.Mongo.Documents;
 using states.Mongo.Documents.Folders;
 using states.Mongo.Documents.LeadEvents;
+using states.Mongo.Documents.MassActions;
 using states.Mongo.Documents.Outbox;
 using states.Mongo.Documents.TenantTags;
 
@@ -17,6 +18,8 @@ namespace states.Mongo
         public IMongoCollection<FolderDocument> Folders { get; }
         public IMongoCollection<TenantTag> TenantTags { get; set; }
         public IMongoCollection<LeadEventBaseDocument> LeadEvents { get; }
+        public IMongoCollection<MassActionJobDocument> MassActionJobs { get; }
+        public IMongoCollection<MassActionTargetDocument> MassActionTargets { get; }
 
         public MongoContext(IMongoDatabase database)
         {
@@ -28,6 +31,8 @@ namespace states.Mongo
             Folders = database.GetCollection<FolderDocument>("folders");
             TenantTags = database.GetCollection<TenantTag>("tenant_tags");
             LeadEvents = database.GetCollection<LeadEventBaseDocument>("lead_events");
+            MassActionJobs = database.GetCollection<MassActionJobDocument>("mass_action_jobs");
+            MassActionTargets = database.GetCollection<MassActionTargetDocument>("mass_action_targets");
         }
     }
 }

@@ -23,4 +23,11 @@ public interface IOutboxRepository
     Task Defer(Guid id, TimeSpan claimTimeout, TimeSpan delay, CancellationToken ct);
 
     Task Delete(Guid id, CancellationToken ct);
+
+    /// <summary>
+    /// createdAt старейшего документа очереди (null — очередь пуста). Сигнал backpressure
+    /// для масс-действий: возраст растёт — дренаж не успевает, джобы притормаживают,
+    /// чтобы не голодили события живого трафика. Один запрос по индексу createdAt.
+    /// </summary>
+    Task<DateTime?> GetOldestCreatedAt(CancellationToken ct);
 }

@@ -5,6 +5,10 @@ namespace states.Services.LeadService.Worker;
 
 public sealed class PushWorkerService : BackgroundService
 {
+    // Фолбек, если PushWorker:MaxOverdueHours не задан в конфиге: просрочка больше часа
+    // гасит пуш. Короткие опоздания (рестарт/деплой, минуты) порог переживают.
+    private const double DefaultMaxOverdueHours = 1;
+
     private readonly IPushTaskRepository taskRepository;
     private readonly ILeadStateRepository leadStateRepository;
     private readonly IPushExecutor pushExecutor;
@@ -13,16 +17,25 @@ public sealed class PushWorkerService : BackgroundService
     private readonly TimeSpan pollingInterval = TimeSpan.FromSeconds(1);
     private readonly int maxConcurrency = 10;
 
+    // Максимально допустимая просрочка отправки: пуш, опоздавший сильнее, гасится вместо
+    // отправки — единое правило для всех причин опоздания (лид был заблокирован, лид вернулся
+    // в ноду позже расписания пушей, сервис лежал). Свежие и слегка опоздавшие уходят как обычно.
+    private readonly TimeSpan maxOverdue;
+
     public PushWorkerService(
         IPushTaskRepository taskRepository,
         ILeadStateRepository leadStateRepository,
         IPushExecutor pushExecutor,
+        IConfiguration configuration,
         ILogger<PushWorkerService> logger)
     {
         this.taskRepository = taskRepository;
         this.leadStateRepository = leadStateRepository;
         this.pushExecutor = pushExecutor;
         this.logger = logger;
+
+        maxOverdue = TimeSpan.FromHours(
+            configuration.GetValue("PushWorker:MaxOverdueHours", DefaultMaxOverdueHours));
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -105,6 +118,25 @@ public sealed class PushWorkerService : BackgroundService
                         task.Id, newScheduledAt, task.LeadStateId, lastIncoming);
                     return;
                 }
+            }
+
+            // Протухший пуш не навёрстываем: его окно прошло, пока лид был заблокирован /
+            // нода была пройдена давно / сервис лежал. Обязательно будим следующего в цепочке —
+            // UnlockNext триггерится только обработкой предыдущего, без него хвост навсегда
+            // завис бы в Waiting (в отличие от Fail-ов выше, где хвост отменяет
+            // CancelPendingTasks при смене статуса лида). Следующий, если тоже протух, погаснет
+            // тем же путём; свежие уйдут по расписанию. В FunnelLeadState.Pushes погашенный
+            // не попадает — «отправленным» он не считается.
+            var overdue = DateTime.UtcNow - task.ScheduledAt;
+            if (overdue > maxOverdue)
+            {
+                logger.LogInformation(
+                    "Push task {TaskId} dropped as overdue for lead {LeadStateId}: scheduledAt={ScheduledAt}, overdue={Overdue}",
+                    task.Id, task.LeadStateId, task.ScheduledAt, overdue);
+
+                await taskRepository.Fail(task.Id, ct);
+                await taskRepository.UnlockNext(task.LeadStateId, task.NodeId, task.Order, ct);
+                return;
             }
 
             await pushExecutor.Execute(task, ct);

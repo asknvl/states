@@ -10,6 +10,7 @@ using states.Mongo.Repositories;
 using states.Services.FunnelService.Application;
 using states.Services.FunnelService.Runtime;
 using states.Services.LeadService.Routing;
+using states.Services.TgEngineService;
 using System.Xml.Linq;
 
 namespace states.Services.LeadService;
@@ -26,6 +27,7 @@ public class LeadProgressionService : ILeadProgressionService
     private readonly ILeadEventsRepository leadEventsRepository;
     private readonly IFunnelRuntimeCache funnelCache;
     private readonly IEdgeRouter edgeRouter;
+    private readonly ITGEngineClient tgEngineClient;
     private readonly ILogger<LeadProgressionService> logger;
 
     public LeadProgressionService(
@@ -35,6 +37,7 @@ public class LeadProgressionService : ILeadProgressionService
         ILeadEventsRepository leadEventsRepository,
         IFunnelRuntimeCache funnelCache,
         IEdgeRouter edgeRouter,
+        ITGEngineClient tgEngineClient,
         ILogger<LeadProgressionService> logger)
     {
         this.leadStateRepository = leadStateRepository;
@@ -43,6 +46,7 @@ public class LeadProgressionService : ILeadProgressionService
         this.leadEventsRepository = leadEventsRepository;
         this.funnelCache = funnelCache;
         this.edgeRouter = edgeRouter;
+        this.tgEngineClient = tgEngineClient;
         this.logger = logger;
     }
 
@@ -923,6 +927,88 @@ public class LeadProgressionService : ILeadProgressionService
         return blocked;
     }
 
+    public async Task SetLeadStateStatus(Guid leadStateId, LeadFunnelStatus status, CancellationToken ct)
+    {
+        var leadState = await leadStateRepository.GetLeadState(leadStateId, ct);
+
+        // Ручная блокировка/разблокировка — отдельные ветки: сначала синхронный поход
+        // в tgengine (Telegram-блок у юзербота, флаг has_output_block у любого бота),
+        // и только после успеха — смена статуса. Ошибка tgengine уходит клиенту как есть,
+        // статус не меняется — оператор повторит.
+        if (status == LeadFunnelStatus.Blocked)
+        {
+            await BlockLeadManually(leadState, ct);
+            return;
+        }
+
+        if (leadState.Status == LeadFunnelStatus.Blocked && leadState.BlockedBy == LeadBlockSource.Operator)
+        {
+            await UnblockLeadManually(leadState, status, ct);
+            return;
+        }
+
+        await leadStateRepository.UpdateLeadStateStatus(leadStateId, status, ct);
+        logger.LogInformation("Lead {LeadStateId} status manually set to {Status}", leadStateId, status);
+
+        // Ручной перевод в Manual отдаёт лида оператору (Error — та же семантика: автоматика
+        // стоит): вся ожидающая автоматика — экшены ноды, пуши, отложенная прочитка —
+        // отменяется. Статус выставлен ДО отмены: новых тасков такой лид не получит
+        // (входящий сигнал захватывает только Waiting), а таски, забранные воркером
+        // до перевода (InProgress, отмене не поддаются), отсеет гвард по статусу лида
+        // в воркерах перед выполнением.
+        if (status is LeadFunnelStatus.Manual or LeadFunnelStatus.Error)
+            await CancelPendingTasks(leadStateId, ct, includeMarkRead: true);
+    }
+
+    // Ручная блокировка оператором. Порядок жёсткий: сначала tgengine (юзербот — Contacts_Block
+    // в Telegram, обычный бот — только has_output_block, по которому tgengine игнорирует
+    // входящие), после успеха — статус Blocked(Operator) на все стейты чата и снятие всей
+    // ожидающей автоматики: экшены ноды (пресеты, AI, typing), пуши, отложенная прочитка.
+    // Таски, уже забранные воркером (InProgress, отмене не поддаются), добьёт гвард по
+    // статусу лида в воркерах. Повторный вызов по уже заблокированному оператором лиду —
+    // идемпотентный no-op.
+    private async Task BlockLeadManually(FunnelLeadState leadState, CancellationToken ct)
+    {
+        if (leadState.Status == LeadFunnelStatus.Blocked && leadState.BlockedBy == LeadBlockSource.Operator)
+        {
+            logger.LogInformation(
+                "Lead {LeadStateId} is already manually blocked, skipping", leadState.Id);
+            return;
+        }
+
+        await tgEngineClient.BlockPeer(leadState.TenantId, leadState.SpaceId, leadState.BotId, leadState.ChatId, ct);
+
+        var blocked = await leadStateRepository.MarkBlockedManuallyByChatId(leadState.ChatId, ct);
+
+        foreach (var state in blocked)
+            await CancelPendingTasks(state.Id, ct, includeMarkRead: true);
+
+        logger.LogInformation(
+            "Lead state(s) [{LeadStateIds}] (chatId={ChatId}) manually blocked by operator",
+            string.Join(", ", blocked.Select(s => s.Id)), leadState.ChatId);
+    }
+
+    // Ручная разблокировка: оператор ставит другой статус вместо Blocked(Operator). Симметрично
+    // блокировке: сначала tgengine (Contacts_Unblock / снятие has_output_block), после успеха —
+    // статусы: целевой стейт получает targetStatus, остальные стейты чата — свой PreBlockStatus.
+    // Вернувшимся в автоматику (Nothing/Waiting) пересоздаются задачи текущей ноды — как при
+    // автоснятии Lead-блока входящим сообщением (см. HandleIncomingSignal).
+    private async Task UnblockLeadManually(FunnelLeadState leadState, LeadFunnelStatus targetStatus, CancellationToken ct)
+    {
+        await tgEngineClient.UnblockPeer(leadState.TenantId, leadState.SpaceId, leadState.BotId, leadState.ChatId, ct);
+
+        var unblocked = await leadStateRepository.UnblockManuallyByChatId(
+            leadState.ChatId, leadState.Id, targetStatus, ct);
+
+        foreach (var state in unblocked)
+            if (state.Status is LeadFunnelStatus.Nothing or LeadFunnelStatus.Waiting)
+                await RearmCurrentNodeActions(state, ct);
+
+        logger.LogInformation(
+            "Lead state(s) [{LeadStateIds}] (chatId={ChatId}) manually unblocked by operator, target status {TargetStatus}",
+            string.Join(", ", unblocked.Select(s => s.Id)), leadState.ChatId, targetStatus);
+    }
+
     public async Task UpdateLeadStateByChatId(
         Guid tenantId,
         Guid spaceId,
@@ -985,19 +1071,7 @@ public class LeadProgressionService : ILeadProgressionService
         }
 
         if (dto.Status.HasValue)
-        {
-            await leadStateRepository.UpdateLeadStateStatus(leadState.Id, dto.Status.Value, ct);
-            logger.LogInformation("Lead {LeadStateId} status manually set to {Status}", leadState.Id, dto.Status.Value);
-
-            // Ручной перевод в Manual отдаёт лида оператору (Error — та же семантика: автоматика
-            // стоит): вся ожидающая автоматика — экшены ноды, пуши, отложенная прочитка —
-            // отменяется. Статус выставлен ДО отмены: новых тасков такой лид не получит
-            // (входящий сигнал захватывает только Waiting), а таски, забранные воркером
-            // до перевода (InProgress, отмене не поддаются), отсеет гвард по статусу лида
-            // в воркерах перед выполнением.
-            if (dto.Status.Value is LeadFunnelStatus.Manual or LeadFunnelStatus.Error)
-                await CancelPendingTasks(leadState.Id, ct, includeMarkRead: true);
-        }
+            await SetLeadStateStatus(leadState.Id, dto.Status.Value, ct);
 
         if (dto.Tags is not null)
         {

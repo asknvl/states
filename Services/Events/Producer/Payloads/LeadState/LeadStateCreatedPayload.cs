@@ -1,7 +1,8 @@
 namespace states.Services.Events.Producer.Payloads.LeadState
 {
     /// <summary>
-    /// Создание состояния лида. Воронка/статус/переводчик/распознавание/теги — в проекции базы.
+    /// Создание состояния лида. Воронка/статус/переводчик/распознавание/теги, а также
+    /// кампания/источник — в проекции базы (JSON-контракт прежний).
     /// </summary>
     public record LeadStateCreatedPayload(
         Guid TenantId,
@@ -10,10 +11,6 @@ namespace states.Services.Events.Producer.Payloads.LeadState
         Guid ChatId,
         string LeadId,
         long Version,
-        Guid? CampaignId,
-        string? CampaignName,
-        string? SourceId,
-        string? SourceName,
 
         // Начальные postback-параметры (custom fields миграции). Аддитивное поле:
         // старые консьюмеры незнакомые свойства игнорируют, null — ничего не делать.

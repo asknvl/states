@@ -6,11 +6,13 @@ namespace states.Services;
 // ActionWorkerService валит таску сразу и уводит лида в Error.
 public class TelegramActionException : Exception
 {
-    // Лид недостижим: заблокировал бота или удалил аккаунт. Особый случай: в Error не уводим —
-    // писать некуда, а в Blocked его переведёт событие деактивации бота
-    // из tgengine (см. GlobalEventProcessor).
+    // Лид недостижим: заблокировал бота, удалил аккаунт либо заблокирован нами самими
+    // (YOU_BLOCKED_USER — юзербот после ручной блокировки оператором: гонка между блокировкой
+    // и уже забранной воркером таской). Особый случай: в Error не уводим — писать некуда,
+    // а в Blocked лида переведёт событие деактивации бота из tgengine (см. GlobalEventProcessor)
+    // либо он уже Blocked руками оператора.
     public static bool IsUserUnreachableCode(string? code) =>
-        code is "USER_IS_BLOCKED" or "INPUT_USER_DEACTIVATED";
+        code is "USER_IS_BLOCKED" or "INPUT_USER_DEACTIVATED" or "YOU_BLOCKED_USER";
 
     public bool IsUserUnreachable => IsUserUnreachableCode(Code);
 
