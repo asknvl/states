@@ -65,6 +65,20 @@ public class MassActionExecutor : IMassActionExecutor
             return MassActionTargetStatus.Skipped;
         }
 
+        // Заблокированный лид (лидом или оператором) в массовых действиях не участвует
+        // целиком — ни статус, ни перемещение, ни теги, ни прочитка. Блок снимается только
+        // осознанным действием по конкретному лиду (PATCH-ручка), иначе массовое задание
+        // молча вернуло бы заблокированного в автоматику (а операторский блок — ещё и
+        // снесло бы в Telegram у юзербота).
+        if (leadState.Status == LeadFunnelStatus.Blocked)
+        {
+            logger.LogInformation(
+                "Mass action {JobId}: lead {LeadStateId} skipped — lead is blocked (blockedBy={BlockedBy})",
+                job.Id, leadState.Id, leadState.BlockedBy);
+
+            return MassActionTargetStatus.Skipped;
+        }
+
         // Привязка к кампании работает только по «свободным» лидам: уже привязанный к
         // какой-либо кампании пропускается целиком, остальные части действия к нему
         // тоже не применяются (решение: перепривязки нет).
@@ -77,20 +91,10 @@ public class MassActionExecutor : IMassActionExecutor
 
         if (changes.Status is { } status)
         {
-            // Заблокированный лид (лидом или оператором) остаётся Blocked: массовая смена
-            // статуса его не трогает. Снятие блокировки — только осознанное действие по
-            // конкретному лиду (PATCH-ручка), иначе массовый Manual молча разблокировал бы
-            // лида, а для операторского блока — ещё и в Telegram у юзербота.
-            if (leadState.Status == LeadFunnelStatus.Blocked)
-            {
-                logger.LogInformation(
-                    "Mass action {JobId}: status change to {Status} skipped for blocked lead {LeadStateId}",
-                    job.Id, status, leadState.Id);
-            }
             // После движения статус лида уже сменила нода — сверять с прочитанным до
             // движения стейтом нельзя, применяем безусловно (семантика PATCH: явный
             // статус перекрывает статус ноды). Без движения — обычный no-op-гвард.
-            else if (changed || leadState.Status != status)
+            if (changed || leadState.Status != status)
             {
                 await progressionService.SetLeadStateStatus(leadState.Id, status, ct);
                 changed = true;
