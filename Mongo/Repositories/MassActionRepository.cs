@@ -40,6 +40,7 @@ public class MassActionRepository : IMassActionRepository
     public async Task<List<MassActionJobDocument>> SearchJobs(
         Guid tenantId,
         List<Guid>? spaceIds,
+        List<Guid>? botIds,
         List<MassActionJobStatus>? statuses,
         Guid? cursorId,
         int limit,
@@ -50,6 +51,11 @@ public class MassActionRepository : IMassActionRepository
         // spaceIds — скоуп доступа вызывающего (как у GET /tags, /funnels): пустой = весь тенант
         if (spaceIds is { Count: > 0 })
             filter &= Builders<MassActionJobDocument>.Filter.In(x => x.SpaceId, spaceIds);
+
+        if (botIds is { Count: > 0 })
+            filter &= Builders<MassActionJobDocument>.Filter.Or(
+                Builders<MassActionJobDocument>.Filter.AnyIn(x => x.BotIds, botIds),
+                Builders<MassActionJobDocument>.Filter.Size(x => x.BotIds, 0));
 
         if (statuses is { Count: > 0 })
             filter &= Builders<MassActionJobDocument>.Filter.In(x => x.Status, statuses);

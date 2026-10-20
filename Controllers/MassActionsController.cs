@@ -72,6 +72,8 @@ namespace states.Controllers
             Summary = "Lists mass action jobs, newest first",
             Description = "Non-empty spaceIds restricts the result to jobs of those spaces (access scoping, " +
                           "the caller passes the user's allowed spaces); empty means the whole tenant. " +
+                          "Non-empty botIds includes jobs targeting any requested bot and jobs targeting all bots " +
+                          "in their space (stored with empty botIds). Empty botIds applies no bot filter. " +
                           "Cursor pagination by job id."
         )]
         [ProducesResponseType(typeof(MassActionJobsDto), StatusCodes.Status200OK)]
