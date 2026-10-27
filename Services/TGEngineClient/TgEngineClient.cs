@@ -18,6 +18,7 @@ public class TGEngineClient : ITGEngineClient
     // Send-пресету нужен отдельный, больший бюджет: холодная отправка тяжёлого медиа
     // без кэша file_id (скачивание из S3 + upload в Telegram) легитимно занимает минуты.
     private readonly TimeSpan requestTimeout;
+    private readonly TimeSpan sendAiTextTimeout;
     private readonly TimeSpan sendPresetTimeout;
 
     public TGEngineClient(HttpClient http, IConfiguration configuration, ILogger<TGEngineClient> logger)
@@ -27,6 +28,8 @@ public class TGEngineClient : ITGEngineClient
 
         requestTimeout = TimeSpan.FromSeconds(
             configuration.GetValue("TgEngineClient:TimeoutSeconds", 30));
+        sendAiTextTimeout = TimeSpan.FromSeconds(
+            configuration.GetValue("TgEngineClient:SendAiTextTimeoutSeconds", 90));
         sendPresetTimeout = TimeSpan.FromSeconds(
             configuration.GetValue("TgEngineClient:SendPresetTimeoutSeconds", 300));
     }
@@ -48,7 +51,7 @@ public class TGEngineClient : ITGEngineClient
             variables,
             text);
 
-        await PostAsync("/messages/send-ai-text", body, chatId, ct);
+        await PostAsync("/messages/send-ai-text", body, chatId, ct, sendAiTextTimeout);
     }
 
     public async Task SendTyping(

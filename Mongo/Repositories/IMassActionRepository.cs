@@ -15,10 +15,11 @@ public interface IMassActionRepository
     Task<MassActionJobDocument?> GetJob(Guid jobId, CancellationToken ct);
     Task<MassActionJobDocument?> GetJobByIdempotencyKey(Guid tenantId, string idempotencyKey, CancellationToken ct);
 
-    /// <summary>Листинг заданий: spaceIds — скоуп доступа вызывающего (пустой = весь тенант), от новых к старым.</summary>
+    /// <summary>Листинг заданий: spaceIds — скоуп доступа вызывающего, botIds — фильтр по ботам, от новых к старым.</summary>
     Task<List<MassActionJobDocument>> SearchJobs(
         Guid tenantId,
         List<Guid>? spaceIds,
+        List<Guid>? botIds,
         List<MassActionJobStatus>? statuses,
         Guid? cursorId,
         int limit,

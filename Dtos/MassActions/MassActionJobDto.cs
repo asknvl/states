@@ -33,12 +33,16 @@ public sealed record MassActionProgressDto(
     double? ItemsPerSecond,
     DateTime? EstimatedCompletionAt);
 
-/// <summary>SpaceIds — скоуп доступа вызывающего (разрешённые юзеру спейсы): пустой = весь тенант.</summary>
+/// <summary>
+/// SpaceIds — скоуп доступа вызывающего (разрешённые юзеру спейсы): пустой = весь тенант.
+/// BotIds — необязательный фильтр по ботам; пустой = все боты.
+/// </summary>
 public sealed record SearchMassActionJobsRequestDto(
     Guid TenantId,
     List<Guid>? SpaceIds,
+    List<Guid>? BotIds,
     List<MassActionJobStatus>? Statuses,
-    Guid? CursorId,
+    Guid? CursorId,    
     int Limit = 50);
 
 public sealed record MassActionJobsDto(

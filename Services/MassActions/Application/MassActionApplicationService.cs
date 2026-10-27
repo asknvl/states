@@ -227,12 +227,15 @@ public class MassActionApplicationService : IMassActionApplicationService
             throw new MassActionValidationException("TenantId is required");
         if (request.SpaceIds != null && request.SpaceIds.Contains(Guid.Empty))
             throw new MassActionValidationException("SpaceIds must not contain an empty guid");
+        if (request.BotIds != null && request.BotIds.Contains(Guid.Empty))
+            throw new MassActionValidationException("BotIds must not contain an empty guid");
         if (request.Limit <= 0 || request.Limit > 100)
             throw new MassActionValidationException("Limit must be between 1 and 100");
 
         var list = await massActionRepository.SearchJobs(
             request.TenantId,
             request.SpaceIds,
+            request.BotIds,
             request.Statuses,
             request.CursorId,
             request.Limit + 1,
