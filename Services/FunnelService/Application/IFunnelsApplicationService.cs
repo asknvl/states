@@ -8,6 +8,7 @@ namespace states.Services.FunnelService.Application
     {
         Task<FunnelDto> Create(FunnelCreateDto dto, CancellationToken ct);
         Task<FunnelDto> Copy(Guid funnelId, FunnelCopyDto dto, CancellationToken ct);
+        Task<FunnelDto> CopyToTenant(FunnelCrossTenantCopyDto dto, CancellationToken ct);
         Task<ImportPresetFoldersResultDto> ImportPresetFolders(Guid funnelId, ImportPresetFoldersDto dto, CancellationToken ct);
         Task<FunnelDto> Update(Guid funnelId, FunnelUpdateDto dto, CancellationToken ct);
         Task<Funnel> Get(Guid funnelId, CancellationToken ct);

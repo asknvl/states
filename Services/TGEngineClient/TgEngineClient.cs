@@ -21,6 +21,10 @@ public class TGEngineClient : ITGEngineClient
     private readonly TimeSpan sendAiTextTimeout;
     private readonly TimeSpan sendPresetTimeout;
 
+    // Кросс-тенантный клон пресетов физически копирует медиа в S3 — на большой
+    // библиотеке это легитимно минуты, обычного бюджета не хватит.
+    private readonly TimeSpan clonePresetsTimeout;
+
     public TGEngineClient(HttpClient http, IConfiguration configuration, ILogger<TGEngineClient> logger)
     {
         this.http = http;
@@ -32,6 +36,8 @@ public class TGEngineClient : ITGEngineClient
             configuration.GetValue("TgEngineClient:SendAiTextTimeoutSeconds", 90));
         sendPresetTimeout = TimeSpan.FromSeconds(
             configuration.GetValue("TgEngineClient:SendPresetTimeoutSeconds", 300));
+        clonePresetsTimeout = TimeSpan.FromSeconds(
+            configuration.GetValue("TgEngineClient:ClonePresetsTimeoutSeconds", 300));
     }
 
     public async Task SendAiTextMessages(
@@ -208,6 +214,32 @@ public class TGEngineClient : ITGEngineClient
 
         return await response.Content.ReadFromJsonAsync<ClonePresetsResultDto>(ct)
             ?? throw new InvalidOperationException("ClonePresets returned null");
+    }
+
+    public async Task<ClonePresetsCrossTenantResultDto> ClonePresetsCrossTenant(
+        Guid sourceTenantId,
+        Guid targetTenantId,
+        Guid targetSpaceId,
+        Guid targetFunnelId,
+        IReadOnlyList<ClonePresetItemDto> items,
+        Guid? authorId,
+        string? authorName,
+        CancellationToken ct)
+    {
+        var body = new ClonePresetsCrossTenantRequestDto(
+            sourceTenantId,
+            targetTenantId,
+            targetSpaceId,
+            targetFunnelId,
+            items.ToList(),
+            authorId,
+            authorName);
+
+        var response = await PostAsync(
+            "/botpresets/clone-cross-tenant", body, Guid.Empty, ct, clonePresetsTimeout, clientErrorsAsDomain: true);
+
+        return await response.Content.ReadFromJsonAsync<ClonePresetsCrossTenantResultDto>(ct)
+            ?? throw new InvalidOperationException("ClonePresetsCrossTenant returned null");
     }
 
     public async Task<DeletePresetsByFolderResultDto> DeletePresetsByFolder(
