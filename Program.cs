@@ -181,8 +181,10 @@ namespace states
                 // медиа без кэша file_id легитимно длинная; обрыв клиента на фазе upload в
                 // Telegram + ретрай = дубль лиду). Таймаут превращается в TransientActionException
                 // → ретрай с бэкоффом. Здесь — только страховочный потолок поверх обоих.
-                var ceilingSeconds = builder.Configuration.GetValue(
-                    "TgEngineClient:SendPresetTimeoutSeconds", 300) + 10;
+                // Кросс-тенантный клон пресетов (копирование медиа в S3) — тоже длинный вызов.
+                var ceilingSeconds = Math.Max(
+                    builder.Configuration.GetValue("TgEngineClient:SendPresetTimeoutSeconds", 300),
+                    builder.Configuration.GetValue("TgEngineClient:ClonePresetsTimeoutSeconds", 300)) + 10;
                 client.Timeout = TimeSpan.FromSeconds(ceilingSeconds);
             });
 

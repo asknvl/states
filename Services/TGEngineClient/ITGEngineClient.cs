@@ -83,6 +83,21 @@ public interface ITGEngineClient
         IReadOnlyList<ClonePresetItemDto> items,
         CancellationToken ct);
 
+    /// <summary>
+    /// Клон пресетов в другой тенант с физическим копированием медиа (новые объекты S3):
+    /// копия не делит с источником ни документов, ни файлов.
+    /// authorId/authorName проставляются всем клонам как есть (null — без автора).
+    /// </summary>
+    Task<ClonePresetsCrossTenantResultDto> ClonePresetsCrossTenant(
+        Guid sourceTenantId,
+        Guid targetTenantId,
+        Guid targetSpaceId,
+        Guid targetFunnelId,
+        IReadOnlyList<ClonePresetItemDto> items,
+        Guid? authorId,
+        string? authorName,
+        CancellationToken ct);
+
     Task<DeletePresetsByFolderResultDto> DeletePresetsByFolder(
         Guid tenantId,
         Guid funnelId,

@@ -161,7 +161,8 @@ namespace states.Services.FunnelService.Application
                 await tgEngineClient.ClonePresets(source.TenantId, targetSpaceId, copyId, items, ct);
             }
 
-            var copy = BuildCopy(source, copyId, targetSpaceId, name, description, presetsFolderId, presetMap, out var unmappedPresetIds);
+            var copy = BuildCopy(source, copyId, source.TenantId, targetSpaceId, name, description, presetsFolderId,
+                presetMap, tagMap: null, out var unmappedPresetIds, out _);
 
             if (unmappedPresetIds.Count > 0)
                 logger.LogWarning(
@@ -181,6 +182,130 @@ namespace states.Services.FunnelService.Application
 
             foreach (var tag in source.Tags)
                 await tenantTagsRepository.RegisterUsage(source.TenantId, tag.Id, targetSpaceId, copyId);
+
+            await funnelsRepository.Create(copy, ct);
+
+            var tags = await tagResolver.Resolve(copy);
+            runtimeSupervisor.NotifyCreated(copy.ToDto(tags));
+            return copy.ToFunnelDto(tags);
+        }
+
+        public async Task<FunnelDto> CopyToTenant(FunnelCrossTenantCopyDto dto, CancellationToken ct)
+        {
+            if (dto.SourceTenantId == Guid.Empty)
+                throw new SpaceScopeValidationException("sourceTenantId is required.");
+            if (dto.SourceSpaceId == Guid.Empty)
+                throw new SpaceScopeValidationException("sourceSpaceId is required.");
+            if (dto.SourceFunnelId == Guid.Empty)
+                throw new SpaceScopeValidationException("sourceFunnelId is required.");
+            if (dto.TargetTenantId == Guid.Empty)
+                throw new SpaceScopeValidationException("targetTenantId is required.");
+            if (dto.TargetSpaceId == Guid.Empty)
+                throw new SpaceScopeValidationException("targetSpaceId is required.");
+
+            var source = await funnelsRepository.Get(dto.SourceFunnelId);
+
+            // Скоуп доступа источника — как в Copy: несовпадение неотличимо от несуществующей воронки.
+            if (source.TenantId != dto.SourceTenantId || source.SpaceId != dto.SourceSpaceId)
+                throw new KeyNotFoundException($"Funnel with id '{dto.SourceFunnelId}' was not found.");
+
+            // Имена ЦЕЛЕВОГО спейса целевого тенанта. Конфликт явного имени — 409 до побочных
+            // эффектов: после физического копирования медиа откатывать пришлось бы файлы S3.
+            var takenNames = (await funnelsRepository.GetNames(dto.TargetTenantId, dto.TargetSpaceId, ct))
+                .Select(n => n.Trim())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            string name;
+            if (string.IsNullOrWhiteSpace(dto.Name))
+            {
+                name = PickCopyName(source.Name, takenNames);
+            }
+            else
+            {
+                name = NormalizeName(dto.Name);
+                if (takenNames.Contains(name))
+                    throw new FunnelNameConflictException(
+                        $"Funnel with name '{name}' already exists in space '{dto.TargetSpaceId}'.");
+            }
+
+            var description = dto.Description ?? source.Description;
+
+            var copyId = Guid.CreateVersion7();
+
+            // Порядок побочных эффектов тот же, что в Copy: папки → теги → клоны пресетов →
+            // insert воронки последним. Созданное до упавшего insert ссылается на ещё не
+            // существующий funnelId и нигде не всплывает; повтор запроса создаст копию заново.
+
+            // Папки — в целевом тенанте и без sourceFolderId: ссылка на папку чужого тенанта
+            // была бы связью с источником.
+            var folderMap = new Dictionary<Guid, Guid>();
+            foreach (var folder in await foldersRepository.GetAllByFunnel(source.TenantId, source.Id, ct))
+            {
+                var folderCopy = await foldersRepository.Create(
+                    dto.TargetTenantId, dto.TargetSpaceId, copyId, folder.Name, folder.Order, folder.IsHidden,
+                    sourceFolderId: null, ct: ct);
+                folderMap[folder.Id] = folderCopy.Id;
+            }
+
+            // У воронок, созданных до появления папок, скрытой папки может не быть — заводим свежую.
+            if (!folderMap.TryGetValue(source.PresetsFolderId, out var presetsFolderId))
+            {
+                var hidden = await foldersRepository.Create(
+                    dto.TargetTenantId, dto.TargetSpaceId, copyId, name, order: 0, isHidden: true, ct: ct);
+                presetsFolderId = hidden.Id;
+            }
+
+            // Теги тенантные: пересоздаются по имени в целевом тенанте (одноимённый тег целевого
+            // тенанта переиспользуется) с регистрацией usage копии.
+            var tagMap = await CloneTagsToTenant(source, dto.TargetTenantId, dto.TargetSpaceId, copyId);
+
+            // Вся библиотека пресетов воронки; медиа копируются физически — у копии свои файлы S3.
+            var refs = await tgEngineClient.GetFunnelPresetRefs(source.TenantId, source.Id, ct);
+            var presetMap = refs.ToDictionary(r => r.PresetId, _ => Guid.CreateVersion7());
+
+            if (refs.Count > 0)
+            {
+                var items = refs
+                    .Select(r => new ClonePresetItemDto(
+                        SourcePresetId: r.PresetId,
+                        NewPresetId: presetMap[r.PresetId],
+                        // Папка источника удалена — в отличие от Copy, оставить её id нельзя
+                        // (это папка другого тенанта): пресет ложится в скрытую папку копии.
+                        TargetFolderId: folderMap.TryGetValue(r.FolderId, out var mapped) ? mapped : presetsFolderId))
+                    .ToList();
+
+                var cloneResult = await tgEngineClient.ClonePresetsCrossTenant(
+                    source.TenantId, dto.TargetTenantId, dto.TargetSpaceId, copyId, items,
+                    dto.PresetAuthorId, dto.PresetAuthorName, ct);
+
+                logger.LogInformation(
+                    "Funnel {FunnelId} cross-tenant copy {CopyId}: {Created} preset(s) cloned, {Copied} file(s) copied, {Reused} file(s) reused in target tenant {TargetTenantId}",
+                    source.Id, copyId, cloneResult.Created, cloneResult.CopiedFiles, cloneResult.ReusedFiles, dto.TargetTenantId);
+            }
+
+            var copy = BuildCopy(
+                source, copyId, dto.TargetTenantId, dto.TargetSpaceId, name, description, presetsFolderId,
+                presetMap, tagMap, out var unmappedPresetIds, out var unmappedTagIds);
+
+            if (unmappedPresetIds.Count > 0)
+                logger.LogWarning(
+                    "Funnel {FunnelId} cross-tenant copy: {Count} preset reference(s) not found in the funnel library, left as-is: {PresetIds}",
+                    source.Id, unmappedPresetIds.Count, string.Join(", ", unmappedPresetIds));
+
+            if (unmappedTagIds.Count > 0)
+                logger.LogWarning(
+                    "Funnel {FunnelId} cross-tenant copy: {Count} tag reference(s) not found in tenant tags, left as-is: {TagIds}",
+                    source.Id, unmappedTagIds.Count, string.Join(", ", unmappedTagIds));
+
+            // Кампании спейсовые: в другом спейсе их id ни с чем не совпадут.
+            if (dto.TargetSpaceId != source.SpaceId)
+            {
+                var strippedConditions = StripCampaignConditions(copy.Flows);
+                if (strippedConditions > 0)
+                    logger.LogInformation(
+                        "Funnel {FunnelId} copied to tenant {TargetTenantId} space {TargetSpaceId}: {Count} campaign condition(s) removed (campaign ids are space-scoped)",
+                        source.Id, dto.TargetTenantId, dto.TargetSpaceId, strippedConditions);
+            }
 
             await funnelsRepository.Create(copy, ct);
 
@@ -320,13 +445,18 @@ namespace states.Services.FunnelService.Application
         private static FunnelDocument BuildCopy(
             FunnelDocument source,
             Guid copyId,
+            Guid targetTenantId,
             Guid targetSpaceId,
             string name,
             string? description,
             Guid presetsFolderId,
             IReadOnlyDictionary<Guid, Guid> presetMap,
-            out IReadOnlyList<Guid> unmappedPresetIds)
+            IReadOnlyDictionary<Guid, Guid>? tagMap,
+            out IReadOnlyList<Guid> unmappedPresetIds,
+            out IReadOnlyList<Guid> unmappedTagIds)
         {
+            // tagMap: null — копия внутри тенанта, id тегов (тенантные) переносятся как есть;
+            // иначе — карта id тегов источника → id тегов целевого тенанта.
             // Глубокая копия флоу круговым маппингом документ→дто→документ: маппер покрывает
             // все типы нод/граней/экшенов, и копия не делит мутируемые объекты с оригиналом.
             var flows = source.Flows.Select(f => f.ToDto().ToDocument()).ToList();
@@ -362,6 +492,22 @@ namespace states.Services.FunnelService.Application
                 return presetId;
             }
 
+            var unmappedTags = new HashSet<Guid>();
+
+            Guid RemapTag(Guid tagId)
+            {
+                if (tagMap is null || tagId == Guid.Empty)
+                    return tagId;
+
+                if (tagMap.TryGetValue(tagId, out var newId))
+                    return newId;
+
+                // Тег без документа в tenant_tags (имени нет) — перенести нечего,
+                // ссылка остаётся как есть и в целевом тенанте ни с чем не совпадёт.
+                unmappedTags.Add(tagId);
+                return tagId;
+            }
+
             NodeDataDocument RemapData(NodeDataDocument data)
             {
                 switch (data)
@@ -389,7 +535,12 @@ namespace states.Services.FunnelService.Application
 
                     case ManageTagNodeDataDocument manageTag:
                         foreach (var action in manageTag.Actions)
+                        {
                             action.Id = Guid.CreateVersion7();
+                            action.TagId = RemapTag(action.TagId);
+                            if (action.ReplacementTagId is { } replacementTagId)
+                                action.ReplacementTagId = RemapTag(replacementTagId);
+                        }
                         return manageTag;
 
                     case ChangeFlowNodeDataDocument changeFlow:
@@ -417,19 +568,31 @@ namespace states.Services.FunnelService.Application
                         Source = Map(nodeMap, e.Source),
                         Target = Map(nodeMap, e.Target)
                     })
+                    .Select(e => tagMap is not null && e is ConditionEdgeDocument { Condition: { } condition } conditionEdge
+                        ? conditionEdge with { Condition = RemapConditionTags(condition, RemapTag) }
+                        : e)
                     .ToList();
             }
 
             unmappedPresetIds = unmapped;
+            unmappedTagIds = unmappedTags.ToList();
 
             return new FunnelDocument
             {
                 Id = copyId,
-                TenantId = source.TenantId,
+                TenantId = targetTenantId,
                 SpaceId = targetSpaceId,
                 Name = name,
                 Description = description,
-                Tags = source.Tags.Select(t => new TagDocument { Id = t.Id, Name = t.Name }).ToList(),
+                // В другой тенант — только перенесённые теги и без имени: истина по именам — tenant_tags.
+                Tags = tagMap is null
+                    ? source.Tags.Select(t => new TagDocument { Id = t.Id, Name = t.Name }).ToList()
+                    : source.Tags
+                        .Where(t => tagMap.ContainsKey(t.Id))
+                        .Select(t => tagMap[t.Id])
+                        .Distinct()
+                        .Select(id => new TagDocument { Id = id })
+                        .ToList(),
                 Flows = flows,
                 PresetsFolderId = presetsFolderId,
                 IsActive = source.IsActive,
@@ -937,6 +1100,97 @@ namespace states.Services.FunnelService.Application
 
             return removed;
         }
+
+        // Все id тегов, на которые ссылается воронка: список тегов, ManageTag-экшены,
+        // tags-условия condition-граней.
+        private static HashSet<Guid> CollectTagIds(FunnelDocument funnel)
+        {
+            var ids = funnel.Tags.Select(t => t.Id).ToHashSet();
+
+            void Walk(LeadConditionDocument? condition)
+            {
+                switch (condition)
+                {
+                    case TagsConditionDocument tagsCondition:
+                        ids.UnionWith(tagsCondition.Values);
+                        break;
+                    case AndGroupDocument andGroup:
+                        foreach (var child in andGroup.Children)
+                            Walk(child);
+                        break;
+                    case OrGroupDocument orGroup:
+                        foreach (var child in orGroup.Children)
+                            Walk(child);
+                        break;
+                }
+            }
+
+            foreach (var flow in funnel.Flows)
+            {
+                foreach (var node in flow.Nodes)
+                {
+                    if (node.Data is not ManageTagNodeDataDocument manageTag)
+                        continue;
+
+                    foreach (var action in manageTag.Actions)
+                    {
+                        ids.Add(action.TagId);
+                        if (action.ReplacementTagId is { } replacementTagId)
+                            ids.Add(replacementTagId);
+                    }
+                }
+
+                foreach (var edge in flow.Edges)
+                    if (edge is ConditionEdgeDocument conditionEdge)
+                        Walk(conditionEdge.Condition);
+            }
+
+            ids.Remove(Guid.Empty);
+            return ids;
+        }
+
+        // Пересоздаёт теги источника в целевом тенанте по имени (CreateIfNeed дедуплицирует по
+        // имени и регистрирует usage копии); возвращает карту id источника → id целевого тенанта.
+        // Теги без документа в tenant_tags (имени нет) в карту не попадают.
+        private async Task<IReadOnlyDictionary<Guid, Guid>> CloneTagsToTenant(
+            FunnelDocument source, Guid targetTenantId, Guid targetSpaceId, Guid copyId)
+        {
+            var tagMap = new Dictionary<Guid, Guid>();
+
+            var sourceTagIds = CollectTagIds(source);
+            if (sourceTagIds.Count == 0)
+                return tagMap;
+
+            var sourceTags = await tenantTagsRepository.GetByIds(source.TenantId, sourceTagIds);
+            foreach (var tag in sourceTags)
+            {
+                var (targetTagId, _) = await tenantTagsRepository.CreateIfNeed(
+                    targetTenantId, targetSpaceId, copyId, tag.TagName);
+                tagMap[tag.TagId] = targetTagId;
+            }
+
+            return tagMap;
+        }
+
+        // Переписывает id тегов в tags-условиях дерева; прочие условия и структура групп — как есть.
+        private static LeadConditionDocument RemapConditionTags(LeadConditionDocument condition, Func<Guid, Guid> remap) =>
+            condition switch
+            {
+                TagsConditionDocument tagsCondition => tagsCondition with
+                {
+                    Values = tagsCondition.Values.Select(remap).ToList()
+                },
+                AndGroupDocument andGroup => new AndGroupDocument
+                {
+                    Children = andGroup.Children.Select(c => RemapConditionTags(c, remap)).ToList()
+                },
+                OrGroupDocument orGroup => new OrGroupDocument
+                {
+                    Children = orGroup.Children.Select(c => RemapConditionTags(c, remap)).ToList()
+                },
+                _ => condition
+            };
+
 
         // «Имя (копия)», при занятости — «Имя (копия 2)», «(копия 3)»… takenNames — имена
         // спейса, куда создаётся копия (при кросс-спейс копии это не спейс источника).
