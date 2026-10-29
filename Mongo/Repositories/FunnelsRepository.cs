@@ -67,6 +67,19 @@ namespace states.Mongo.Repositories
                 .ToListAsync(ct);
         }
 
+        // Поиск по всей коллекции, без скоупа тенанта/спейса — для системных воронок с
+        // зарезервированным именем. Если по ошибке их несколько, берётся самая старая
+        // (Id — Guid v7, порядок совпадает с порядком создания). Кроется индексом по name.
+        public async Task<FunnelDocument?> FindByName(string name, CancellationToken ct)
+        {
+            var filter = Builders<FunnelDocument>.Filter.Eq(x => x.Name, name);
+
+            return await collection
+                .Find(filter)
+                .SortBy(x => x.Id)
+                .FirstOrDefaultAsync(ct);
+        }
+
         public async Task AddFlow(Guid funnelId, FlowDocument flow, CancellationToken ct)
         {
             var filter = Builders<FunnelDocument>.Filter.Eq(x => x.Id, funnelId);

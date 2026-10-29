@@ -28,6 +28,8 @@ namespace states.Services.FunnelService.Application
         private readonly IConfiguration configuration;
         private readonly ILogger<FunnelApplicationService> logger;
 
+        private const string uniqueFunnelName = "sample:funnel:V7mK2pQ9xR4tN8wB";
+
         public FunnelApplicationService(
             IFunnelsRepository repository,
             IFunnelRuntimeSupervisor runtimeSupervisor,
@@ -52,7 +54,7 @@ namespace states.Services.FunnelService.Application
         public async Task<FunnelDto> Create(FunnelCreateDto dto, CancellationToken ct)
         {
             var funnel = dto.ToDocument();
-            funnel.Name = NormalizeName(dto.Name);
+            funnel.Name = NormalizeNewName(dto.Name);
 
             funnel.AiRouterModelPresetId = configuration.GetValue<Guid>("AiDefaults:AiRouterModelPresetId");
             funnel.AiReplyModelPresetId = configuration.GetValue<Guid>("AiDefaults:AiReplyModelPresetId");
@@ -110,7 +112,7 @@ namespace states.Services.FunnelService.Application
             }
             else
             {
-                name = NormalizeName(dto.Name);
+                name = NormalizeNewName(dto.Name);
                 if (takenNames.Contains(name))
                     throw new FunnelNameConflictException(
                         $"Funnel with name '{name}' already exists in space '{targetSpaceId}'.");
@@ -190,43 +192,34 @@ namespace states.Services.FunnelService.Application
             return copy.ToFunnelDto(tags);
         }
 
-        public async Task<FunnelDto> CopyToTenant(FunnelCrossTenantCopyDto dto, CancellationToken ct)
+        public async Task<FunnelDto> CopyToTenant(SampleFunnelCopyDto dto, CancellationToken ct)
         {
-            if (dto.SourceTenantId == Guid.Empty)
-                throw new SpaceScopeValidationException("sourceTenantId is required.");
-            if (dto.SourceSpaceId == Guid.Empty)
-                throw new SpaceScopeValidationException("sourceSpaceId is required.");
-            if (dto.SourceFunnelId == Guid.Empty)
-                throw new SpaceScopeValidationException("sourceFunnelId is required.");
             if (dto.TargetTenantId == Guid.Empty)
                 throw new SpaceScopeValidationException("targetTenantId is required.");
             if (dto.TargetSpaceId == Guid.Empty)
                 throw new SpaceScopeValidationException("targetSpaceId is required.");
 
-            var source = await funnelsRepository.Get(dto.SourceFunnelId);
+            // Имя копии обязательно: дефолт «имя источника (копия)» раскрыл бы целевому
+            // тенанту служебное имя образца. NormalizeNewName заодно не пропустит само
+            // зарезервированное имя — второй образец в системе не появится.
+            if (string.IsNullOrWhiteSpace(dto.Name))
+                throw new FunnelValidationException("name is required.");
+            var name = NormalizeNewName(dto.Name);
 
-            // Скоуп доступа источника — как в Copy: несовпадение неотличимо от несуществующей воронки.
-            if (source.TenantId != dto.SourceTenantId || source.SpaceId != dto.SourceSpaceId)
-                throw new KeyNotFoundException($"Funnel with id '{dto.SourceFunnelId}' was not found.");
+            // Источник — системная воронка-образец, ищется по зарезервированному имени среди
+            // всех воронок системы; её тенант, спейс и id берутся из найденного документа.
+            var source = await funnelsRepository.FindByName(uniqueFunnelName, ct)
+                ?? throw new KeyNotFoundException("Sample funnel was not found.");
 
-            // Имена ЦЕЛЕВОГО спейса целевого тенанта. Конфликт явного имени — 409 до побочных
+            // Имена ЦЕЛЕВОГО спейса целевого тенанта. Конфликт имени — 409 до побочных
             // эффектов: после физического копирования медиа откатывать пришлось бы файлы S3.
             var takenNames = (await funnelsRepository.GetNames(dto.TargetTenantId, dto.TargetSpaceId, ct))
                 .Select(n => n.Trim())
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            string name;
-            if (string.IsNullOrWhiteSpace(dto.Name))
-            {
-                name = PickCopyName(source.Name, takenNames);
-            }
-            else
-            {
-                name = NormalizeName(dto.Name);
-                if (takenNames.Contains(name))
-                    throw new FunnelNameConflictException(
-                        $"Funnel with name '{name}' already exists in space '{dto.TargetSpaceId}'.");
-            }
+            if (takenNames.Contains(name))
+                throw new FunnelNameConflictException(
+                    $"Funnel with name '{name}' already exists in space '{dto.TargetSpaceId}'.");
 
             var description = dto.Description ?? source.Description;
 
@@ -617,7 +610,18 @@ namespace states.Services.FunnelService.Application
 
         public async Task<FunnelDto> Update(Guid funnelId, FunnelUpdateDto dto, CancellationToken ct)
         {
-            await funnelsRepository.UpdateMetadata(funnelId, NormalizeName(dto.Name), dto.Description, ct);
+            var name = NormalizeName(dto.Name);
+
+            // Зарезервированное имя оставляем только самому образцу (правка его описания
+            // приходит с тем же именем); переименовать в него другую воронку нельзя.
+            if (IsReservedName(name))
+            {
+                var current = await funnelsRepository.Get(funnelId);
+                if (!IsReservedName(current.Name.Trim()))
+                    throw new FunnelValidationException($"Funnel name '{name}' is reserved.");
+            }
+
+            await funnelsRepository.UpdateMetadata(funnelId, name, dto.Description, ct);
             await RefreshCache(funnelId);
             var document = await funnelsRepository.Get(funnelId);
             return document.ToFunnelDto(await tagResolver.Resolve(document));
@@ -1025,6 +1029,20 @@ namespace states.Services.FunnelService.Application
             var normalized = name?.Trim();
             if (string.IsNullOrEmpty(normalized))
                 throw new FunnelValidationException("Funnel name must not be empty.");
+            return normalized;
+        }
+
+        // Имя системной воронки-образца зарезервировано: copy-to-tenant ищет источник по нему
+        // среди всех воронок системы, и вторая воронка с таким именем подменила бы образец.
+        // Без учёта регистра — как уникальный индекс имён.
+        private static bool IsReservedName(string normalizedName) =>
+            string.Equals(normalizedName, uniqueFunnelName, StringComparison.OrdinalIgnoreCase);
+
+        private static string NormalizeNewName(string? name)
+        {
+            var normalized = NormalizeName(name);
+            if (IsReservedName(normalized))
+                throw new FunnelValidationException($"Funnel name '{normalized}' is reserved.");
             return normalized;
         }
 

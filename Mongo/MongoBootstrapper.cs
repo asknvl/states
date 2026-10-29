@@ -165,7 +165,12 @@ namespace states.Mongo
                     {
                         Unique = true,
                         Collation = new Collation("en", strength: CollationStrength.Secondary)
-                    })
+                    }),
+
+                // FindByName: глобальный поиск системной воронки-образца по имени (copy-to-tenant).
+                new CreateIndexModel<FunnelDocument>(
+                    Builders<FunnelDocument>.IndexKeys
+                        .Ascending(x => x.Name))
             };
 
             await collection.Indexes.CreateManyAsync(indexes, cancellationToken: ct);
