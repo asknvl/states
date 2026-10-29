@@ -61,15 +61,15 @@ namespace states.Controllers
         [SwaggerOperation(
             Summary = "Creates a fully independent copy of the system sample funnel in a tenant/space",
             Description = "The source is the system sample funnel, found among all funnels of the system by its reserved name; its tenant, space and id are taken from the found document (404 if it does not exist). The reserved name cannot be used by any other funnel (create/copy/rename returns 400). name is required; if it is taken in the target space — 409. Copies flows, folders, tags (re-created by name in the target tenant), variables and settings. Presets are cloned with physical copies of all media files, so the copy shares nothing with the source. Campaign conditions are removed when the target space differs (campaign ids are space-scoped). presetAuthorId/presetAuthorName (optional, null by default) are set as-is on every cloned preset; when omitted, cloned presets have no author.")]
-        [ProducesResponseType(typeof(FunnelDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status409Conflict)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<IActionResult> CopyToTenant([FromBody] SampleFunnelCopyDto dto, CancellationToken ct)
         {
-            var result = await funnelsApplicationService.CopyToTenant(dto, ct);
-            return Ok(result);
+            await funnelsApplicationService.CopyToTenant(dto, ct);
+            return Ok();
         }
 
         [HttpPost("{funnelId:guid}/presets/import")]

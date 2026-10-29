@@ -192,7 +192,7 @@ namespace states.Services.FunnelService.Application
             return copy.ToFunnelDto(tags);
         }
 
-        public async Task<FunnelDto> CopyToTenant(SampleFunnelCopyDto dto, CancellationToken ct)
+        public async Task CopyToTenant(SampleFunnelCopyDto dto, CancellationToken ct)
         {
             if (dto.TargetTenantId == Guid.Empty)
                 throw new SpaceScopeValidationException("targetTenantId is required.");
@@ -302,9 +302,10 @@ namespace states.Services.FunnelService.Application
 
             await funnelsRepository.Create(copy, ct);
 
+            // Рантайм уведомляется как при любом создании; наружу копия не отдаётся —
+            // клиенту достаточно 200 OK.
             var tags = await tagResolver.Resolve(copy);
             runtimeSupervisor.NotifyCreated(copy.ToDto(tags));
-            return copy.ToFunnelDto(tags);
         }
 
         public async Task<ImportPresetFoldersResultDto> ImportPresetFolders(Guid funnelId, ImportPresetFoldersDto dto, CancellationToken ct)
