@@ -10,6 +10,7 @@ using states.Mongo.Documents.Nodes;
 using states.Mongo.Mappers;
 using states.Mongo.Repositories;
 using states.Mongo.Documents.Folders;
+using states.Services.Folders;
 using states.Services.Folders.Mapping;
 using states.Services.TGEngineClient.Dtos;
 using states.Services.TgEngineService;
@@ -369,12 +370,18 @@ namespace states.Services.FunnelService.Application
                     $"Folder(s) already imported into funnel '{target.Id}': {string.Join(", ", names)}.");
             }
 
+            var targetFolders = await foldersRepository.GetAllByFunnel(target.TenantId, target.Id, ct);
+
             // Импортированные папки — в конец списка целевой воронки, с сохранением
             // относительного порядка источника (шаг 1000 — как в Reorder).
-            var nextOrder = (await foldersRepository.GetAllByFunnel(target.TenantId, target.Id, ct))
+            var nextOrder = targetFolders
                 .Select(f => f.Order)
                 .DefaultIfEmpty(0)
                 .Max();
+
+            // Совпадение имени с папкой целевой воронки (или другой импортируемой) — не ошибка:
+            // копия получает номер «Имя (2)». Связь с источником держит sourceFolderId, не имя.
+            var folderNames = new FolderNameAllocator(targetFolders.Select(f => f.Name));
 
             var createdFolders = new List<FolderDocument>();
 
@@ -385,7 +392,7 @@ namespace states.Services.FunnelService.Application
                 {
                     nextOrder += 1000;
                     var folderCopy = await foldersRepository.Create(
-                        target.TenantId, target.SpaceId, target.Id, folder.Name, nextOrder,
+                        target.TenantId, target.SpaceId, target.Id, folderNames.Allocate(folder.Name), nextOrder,
                         isHidden: false, sourceFolderId: folder.Id, ct: ct);
                     createdFolders.Add(folderCopy);
                     folderMap[folder.Id] = folderCopy.Id;
