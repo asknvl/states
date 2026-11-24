@@ -148,7 +148,7 @@ namespace states.Services.FunnelService.Application
             // Клонируется вся библиотека пресетов воронки, не только используемые нодами.
             // Медиа не перезаливаются: клоны ссылаются на те же файлы хранилища.
             var refs = await tgEngineClient.GetFunnelPresetRefs(source.TenantId, funnelId, ct);
-            var presetMap = refs.ToDictionary(r => r.PresetId, _ => Guid.CreateVersion7());
+            var presetMap = BuildOrderedPresetMap(refs.Select(r => r.PresetId));
 
             if (refs.Count > 0)
             {
@@ -255,7 +255,7 @@ namespace states.Services.FunnelService.Application
 
             // Вся библиотека пресетов воронки; медиа копируются физически — у копии свои файлы S3.
             var refs = await tgEngineClient.GetFunnelPresetRefs(source.TenantId, source.Id, ct);
-            var presetMap = refs.ToDictionary(r => r.PresetId, _ => Guid.CreateVersion7());
+            var presetMap = BuildOrderedPresetMap(refs.Select(r => r.PresetId));
 
             if (refs.Count > 0)
             {
@@ -401,11 +401,12 @@ namespace states.Services.FunnelService.Application
                 // Пресеты выбранных папок; медиа не перезаливаются. Спейс целевой воронки
                 // может отличаться от спейса источника — клон в tgengine это поддерживает.
                 var refs = await tgEngineClient.GetFunnelPresetRefs(sourceFunnel.TenantId, sourceFunnel.Id, ct);
-                var items = refs
-                    .Where(r => folderMap.ContainsKey(r.FolderId))
+                var selectedRefs = refs.Where(r => folderMap.ContainsKey(r.FolderId)).ToList();
+                var presetMap = BuildOrderedPresetMap(selectedRefs.Select(r => r.PresetId));
+                var items = selectedRefs
                     .Select(r => new ClonePresetItemDto(
                         SourcePresetId: r.PresetId,
-                        NewPresetId: Guid.CreateVersion7(),
+                        NewPresetId: presetMap[r.PresetId],
                         TargetFolderId: folderMap[r.FolderId]))
                     .ToList();
 
@@ -1217,6 +1218,26 @@ namespace states.Services.FunnelService.Application
                 _ => condition
             };
 
+
+        // Порядок пресетов в папке — сортировка tgengine по Id (GuidV7, время создания).
+        // Guid.CreateVersion7 монотонен только с точностью до миллисекунды (остальные биты
+        // случайны), поэтому новые id генерируются пачкой, сортируются и раздаются исходным
+        // пресетам по возрастанию их id. Guid.CompareTo совпадает с порядком Mongo
+        // (GuidRepresentation.Standard — побайтовое сравнение в RFC-порядке).
+        private static Dictionary<Guid, Guid> BuildOrderedPresetMap(IEnumerable<Guid> sourcePresetIds)
+        {
+            var sourceIds = sourcePresetIds.Distinct().Order().ToList();
+
+            var newIds = new List<Guid>(sourceIds.Count);
+            for (var i = 0; i < sourceIds.Count; i++)
+                newIds.Add(Guid.CreateVersion7());
+            newIds.Sort();
+
+            var map = new Dictionary<Guid, Guid>(sourceIds.Count);
+            for (var i = 0; i < sourceIds.Count; i++)
+                map[sourceIds[i]] = newIds[i];
+            return map;
+        }
 
         // «Имя (копия)», при занятости — «Имя (копия 2)», «(копия 3)»… takenNames — имена
         // спейса, куда создаётся копия (при кросс-спейс копии это не спейс источника).
