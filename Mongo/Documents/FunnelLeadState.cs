@@ -6,6 +6,9 @@ using states.Services.LeadService;
 
 namespace states.Mongo.Documents
 {
+    // Незнакомые поля документа пропускаются: версия сервиса без нового поля (откат релиза)
+    // продолжает читать состояния, записанные версией с ним.
+    [BsonIgnoreExtraElements]
     public class FunnelLeadState
     {
         [BsonId]
@@ -33,6 +36,13 @@ namespace states.Mongo.Documents
 
         [BsonElement("campaignName")]
         public string? CampaignName { get; set; }
+
+        // Лид вошёл по кампании трекера (campaigns: /tracker/leads/entry), а не по старой
+        // кампании. По признаку выбирается, у кого спрашивать автоэкшен постбэка. У лидов старых
+        // кампаний поля в документе нет.
+        [BsonElement("isTrackerCampaign")]
+        [BsonIgnoreIfDefault]
+        public bool IsTrackerCampaign { get; set; }
 
         [BsonElement("sourceId")]
         public string? SourceId { get; set; }

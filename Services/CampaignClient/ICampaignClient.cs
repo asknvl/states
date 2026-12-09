@@ -18,6 +18,34 @@ public interface ICampaignClient
         CancellationToken ct);
 
     /// <summary>
+    /// Вход лида по кампаниям трекера (campaigns: /tracker/leads/entry). Спрашивается первым:
+    /// бот может стоять и в старой кампании, и в кампании трекера, и чей это вход, решает трекер.
+    /// Исход — в Outcome: лид трекера (Entry заполнен), вход не трекера (идём в
+    /// GetFunnelEntryPoint) либо вход запрещён кампанией (никуда не идём). Сбой запроса —
+    /// исключение: вызывающий воронку не стартует и в старые кампании не идёт.
+    /// </summary>
+    Task<TrackerFunnelEntryResult> GetTrackerFunnelEntryPoint(
+        Guid tenantId,
+        Guid botId,
+        Guid globalId,
+        Guid spaceId,
+        string? startParameter,
+        CancellationToken ct);
+
+    /// <summary>
+    /// Автоэкшен кампании трекера (campaigns: /tracker/leads/autoaction). В трекере экшены
+    /// настроены на каждом боте кампании, поэтому запрос идёт по лиду и боту его состояния,
+    /// а не по кампании. null — у этого бота экшена на событие нет.
+    /// </summary>
+    Task<EntryPointDto?> GetTrackerAutoActionEntryPoint(
+        Guid tenantId,
+        string leadId,
+        Guid botId,
+        PostbackEventType postbackEventType,
+        int depositCount,
+        CancellationToken ct);
+
+    /// <summary>
     /// Returns the funnel entry point configured as an auto action for the given
     /// campaign and postback event type, or null if no such auto action is configured.
     /// </summary>

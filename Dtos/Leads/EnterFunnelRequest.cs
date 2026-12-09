@@ -43,5 +43,8 @@ public sealed record EnterFunnelRequest(
 
     // Рекламные параметры атрибуции лида (собирает campaigns, см. AdParametersBuilder).
     // Тоже едут в tgengine внутри LeadStateCreated, без отдельного события.
-    IReadOnlyDictionary<string, string>? AdParameters = null
+    IReadOnlyDictionary<string, string>? AdParameters = null,
+
+    // Вход по кампании трекера (см. FunnelLeadState.IsTrackerCampaign).
+    bool IsTrackerCampaign = false
 );

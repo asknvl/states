@@ -477,6 +477,7 @@ public class LeadProgressionService : ILeadProgressionService
             LeadId = request.LeadId,
             CampaignId = request.CampaignId,
             CampaignName = request.CampaignName,
+            IsTrackerCampaign = request.IsTrackerCampaign,
             SourceId = request.SourceId,
             SourceName = request.SourceName,
 
@@ -829,6 +830,20 @@ public class LeadProgressionService : ILeadProgressionService
         // отсортированным по createdAt, так что [0] — именно оно.
         var leadState = leadStates.FirstOrDefault(s => s.FunnelId == funnelId) ?? leadStates[0];
 
+        await SetLeadFunnelPosition(leadState, funnelId, flowId, nodeId, ct);
+    }
+
+    // Перенос конкретного состояния лида. Нужен, когда у лида несколько состояний (кампания
+    // ведёт его через несколько ботов) и вызывающий сам знает, какое двигать: автоэкшены
+    // кампаний трекера настроены на каждом боте отдельно. Вызывающий отвечает за то, что в
+    // целевой воронке нет другого состояния этого лида (уникальный индекс).
+    public async Task SetLeadFunnelPosition(
+        FunnelLeadState leadState,
+        Guid funnelId,
+        Guid flowId,
+        Guid nodeId,
+        CancellationToken ct)
+    {
         // Лид заблокировал бота (написать ему нельзя). Постбэк всё равно двигает его по воронке,
         // но статус оставляем Blocked, а целевой пишем в PreBlockStatus. Задачи текущей ноды не
         // создаём — они упали бы с 403; их пересоздаст RearmCurrentNodeActions после разблокировки.

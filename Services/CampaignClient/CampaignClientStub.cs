@@ -24,6 +24,28 @@ public class CampaignClientStub : ICampaignClient
         throw new NotImplementedException();
     }
 
+    public Task<TrackerFunnelEntryResult> GetTrackerFunnelEntryPoint(
+        Guid tenantId,
+        Guid botId,
+        Guid globalId,
+        Guid spaceId,
+        string? startParameter,
+        CancellationToken ct)
+    {
+        throw new NotImplementedException();
+    }
+
+    public Task<EntryPointDto?> GetTrackerAutoActionEntryPoint(
+        Guid tenantId,
+        string leadId,
+        Guid botId,
+        PostbackEventType postbackEventType,
+        int depositCount,
+        CancellationToken ct)
+    {
+        throw new NotImplementedException();
+    }
+
     public Task<EntryPointDto?> GetAutoActionEntryPoint(
         Guid tenantId,
         Guid campaignId,

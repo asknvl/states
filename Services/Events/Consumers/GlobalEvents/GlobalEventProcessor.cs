@@ -101,11 +101,14 @@ public class GlobalEventProcessor(
             "Bot subscription activated: chat {ChatId}, bot {BotId}, global {GlobalId}, start parameter '{StartParameter}' — requesting funnel entry point",
             p.ChatId, p.BotId, p.GlobalId, p.StartParameter);
 
-        FunnelEntryPoint? entryPoint = null;
-
+        // Сначала трекер: бот может стоять и в старой кампании, и в кампании трекера, и чей это
+        // вход, решает трекер. Вход не его — идём в старые кампании, как раньше. Запрос к трекеру
+        // упал — состояние не создаётся, как и при сбое запроса старых кампаний: чей это вход,
+        // неизвестно, а старый сервис записал бы лида трекера в старую кампанию насовсем.
+        TrackerFunnelEntryResult tracker;
         try
         {
-            entryPoint = await campaignClient.GetFunnelEntryPoint(
+            tracker = await campaignClient.GetTrackerFunnelEntryPoint(
                 p.TenantId,
                 p.BotId,
                 p.GlobalId,
@@ -116,8 +119,43 @@ public class GlobalEventProcessor(
         catch (Exception ex)
         {
             logger.LogError(ex,
-                "Funnel entry point request failed for tenant {TenantId}, bot {BotId}, global {GlobalId}, start parameter '{StartParameter}'",
+                "Tracker funnel entry point request failed for tenant {TenantId}, bot {BotId}, global {GlobalId}, start parameter '{StartParameter}' — cannot enter funnel",
                 p.TenantId, p.BotId, p.GlobalId, p.StartParameter);
+
+            return;
+        }
+
+        if (tracker.Outcome == TrackerFunnelEntryOutcome.RepeatEntryBlocked)
+        {
+            logger.LogInformation(
+                "Tracker campaign blocks repeat entry for tenant {TenantId}, bot {BotId}, global {GlobalId}, start parameter '{StartParameter}' — funnel is not started",
+                p.TenantId, p.BotId, p.GlobalId, p.StartParameter);
+
+            return;
+        }
+
+        var entryPoint = tracker.Entry;
+        var isTrackerCampaign = entryPoint is not null;
+
+        // Вход не трекера — спрашиваем старые кампании.
+        if (!isTrackerCampaign)
+        {
+            try
+            {
+                entryPoint = await campaignClient.GetFunnelEntryPoint(
+                    p.TenantId,
+                    p.BotId,
+                    p.GlobalId,
+                    p.SpaceId,
+                    p.StartParameter,
+                    ct);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex,
+                    "Funnel entry point request failed for tenant {TenantId}, bot {BotId}, global {GlobalId}, start parameter '{StartParameter}'",
+                    p.TenantId, p.BotId, p.GlobalId, p.StartParameter);
+            }
         }
 
         EnterFunnelRequest request = null!;
@@ -167,7 +205,9 @@ public class GlobalEventProcessor(
                 Tags: migrated?.Tags.Select(t => new Dtos.Funnels.Tag(t.TagId, t.Name)).ToList(),
                 Status: migrated?.Status,
 
-                AdParameters: entryPoint.AdParameters);
+                AdParameters: entryPoint.AdParameters,
+
+                IsTrackerCampaign: isTrackerCampaign);
         }
 
         await leadEventsRepository.Create(new BotActivationEventDocument

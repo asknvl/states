@@ -49,6 +49,77 @@ public class CampaignClient(HttpClient http, ILogger<CampaignClient> logger) : I
         return await JsonSerializer.DeserializeAsync<FunnelEntryPoint>(stream, JsonOptions, ct); //TODO разобраться тут чтобы всегда что-то возврашало
     }
 
+    public async Task<TrackerFunnelEntryResult> GetTrackerFunnelEntryPoint(
+        Guid tenantId,
+        Guid botId,
+        Guid globalId,
+        Guid spaceId,
+        string? startParameter,
+        CancellationToken ct)
+    {
+        var url = $"/tracker/leads/entry?tenantId={tenantId}&botId={botId}&globalId={globalId}&spaceId={spaceId}";
+
+        if (!string.IsNullOrEmpty(startParameter))
+            url += $"&startParameter={Uri.EscapeDataString(startParameter)}";
+
+        HttpResponseMessage response;
+
+        try
+        {
+            response = await http.GetAsync(url, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "CampaignClient request failed: {Url}", url);
+            throw;
+        }
+
+        // Трекер всегда отвечает 200 с исходом входа; любой другой статус — сбой запроса.
+        response.EnsureSuccessStatusCode();
+
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+
+        var result = await JsonSerializer.DeserializeAsync<TrackerFunnelEntryResult>(stream, JsonOptions, ct);
+
+        // Исход Lead без лида — ответ не того формата: без поля outcome исход по умолчанию Lead.
+        if (result is null || (result.Outcome == TrackerFunnelEntryOutcome.Lead && result.Entry is null))
+            throw new InvalidOperationException("Tracker entry response has no outcome or no lead entry");
+
+        return result;
+    }
+
+    public async Task<EntryPointDto?> GetTrackerAutoActionEntryPoint(
+        Guid tenantId,
+        string leadId,
+        Guid botId,
+        PostbackEventType postbackEventType,
+        int depositCount,
+        CancellationToken ct)
+    {
+        var url = $"/tracker/leads/autoaction?tenantId={tenantId}&leadId={Uri.EscapeDataString(leadId)}&botId={botId}&postbackEvent={postbackEventType}&depositCount={depositCount}";
+
+        HttpResponseMessage response;
+
+        try
+        {
+            response = await http.GetAsync(url, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "CampaignClient request failed: {Url}", url);
+            throw;
+        }
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
+
+        response.EnsureSuccessStatusCode();
+
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+
+        return await JsonSerializer.DeserializeAsync<EntryPointDto>(stream, JsonOptions, ct);
+    }
+
     public async Task<EntryPointDto?> GetAutoActionEntryPoint(
         Guid tenantId,
         Guid campaignId,

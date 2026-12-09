@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using states.Mongo.Documents;
 using states.Mongo.Documents.LeadEvents;
 using states.Mongo.Repositories;
 using states.Mongo.Documents.Outbox;
@@ -145,6 +146,13 @@ public class PostbackEventProcessor(
             return;
         }
 
+        if (leadState.IsTrackerCampaign)
+        {
+            await ApplyTrackerAutoActions(
+                payload, postbackEventType, leadStates, recalculatedDepositCount ?? leadState.DepositCount, ct);
+            return;
+        }
+
         var entryPoint = await campaignClient.GetAutoActionEntryPoint(
             payload.TenantId,
             leadState.CampaignId.Value,
@@ -171,6 +179,60 @@ public class PostbackEventProcessor(
         logger.LogInformation(
             "Lead '{LeadId}' moved to funnel {FunnelId} flow {FlowId} node {NodeId} by postback {EventType}",
             payload.LeadId, entryPoint.FunnelId, entryPoint.FlowId, entryPoint.NodeId, postbackEventType);
+    }
+
+    // Автоэкшены кампании трекера. В трекере они настроены на каждом боте кампании (бот под
+    // трафик, боты-обработчики), а не на кампании целиком, поэтому трекер спрашивается по каждому
+    // состоянию лида с его botId и двигается именно это состояние. Сбой на одном состоянии
+    // остальным не мешает: у каждого бота свой экшен.
+    private async Task ApplyTrackerAutoActions(
+        PostbackEventPayload payload,
+        PostbackEventType postbackEventType,
+        List<FunnelLeadState> leadStates,
+        int depositCount,
+        CancellationToken ct)
+    {
+        foreach (var state in leadStates)
+        {
+            try
+            {
+                var entryPoint = await campaignClient.GetTrackerAutoActionEntryPoint(
+                    payload.TenantId, payload.LeadId, state.BotId, postbackEventType, depositCount, ct);
+
+                if (entryPoint is null)
+                {
+                    logger.LogInformation(
+                        "No tracker auto action for lead '{LeadId}', bot {BotId}, postback {EventType} — skipping",
+                        payload.LeadId, state.BotId, postbackEventType);
+                    continue;
+                }
+
+                // Уникальный индекс (tenantId, funnelId, leadId): в воронке может стоять только
+                // одно состояние лида. Целевую воронку уже занимает состояние другого бота —
+                // это состояние не двигаем.
+                if (leadStates.Any(s => s.Id != state.Id && s.FunnelId == entryPoint.FunnelId))
+                {
+                    logger.LogWarning(
+                        "Tracker auto action skipped: another state of lead '{LeadId}' is already in funnel {FunnelId} (bot {BotId}, postback {EventType})",
+                        payload.LeadId, entryPoint.FunnelId, state.BotId, postbackEventType);
+                    continue;
+                }
+
+                // Метод меняет FunnelId у state — следующие состояния проверяются уже с ним.
+                await leadProgressionService.SetLeadFunnelPosition(
+                    state, entryPoint.FunnelId, entryPoint.FlowId, entryPoint.NodeId, ct);
+
+                logger.LogInformation(
+                    "Lead '{LeadId}' in bot {BotId} moved to funnel {FunnelId} flow {FlowId} node {NodeId} by postback {EventType} (tracker)",
+                    payload.LeadId, state.BotId, entryPoint.FunnelId, entryPoint.FlowId, entryPoint.NodeId, postbackEventType);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex,
+                    "Tracker auto action failed for lead '{LeadId}', bot {BotId}, postback {EventType}",
+                    payload.LeadId, state.BotId, postbackEventType);
+            }
+        }
     }
 
     private static LeadEventBaseDocument? BuildLeadEventDocument(PostbackEventType type, PostbackEventPayload payload, Guid spaceId)

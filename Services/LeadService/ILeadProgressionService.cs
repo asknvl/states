@@ -11,6 +11,9 @@ public interface ILeadProgressionService
     Task ClearLeadStateByChat(Guid tenantId, Guid chatId);
     Task HandleIncomingSignal(Guid tenantId, Guid botId, Guid chatId, CancellationToken ct);
     Task SetLeadFunnelPosition(Guid tenantId, string leadId, Guid funnelId, Guid flowId, Guid nodeId, CancellationToken ct);
+
+    // Перенос конкретного состояния лида — когда состояний несколько и вызывающий знает, какое двигать.
+    Task SetLeadFunnelPosition(FunnelLeadState leadState, Guid funnelId, Guid flowId, Guid nodeId, CancellationToken ct);
     Task SetLeadStatus(Guid tenantId, Guid chatId, LeadFunnelStatus status, CancellationToken ct);
     // Возвращает реально заблокированные lead states — по ним пишутся лид-события
     // деактивации; повторный вызов по уже заблокированному чату вернёт пустой список.
