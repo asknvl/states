@@ -76,6 +76,12 @@ public interface ICampaignClient
         Guid? globalId,
         Guid? botId,
         CancellationToken ct);
+
+    /// <summary>
+    /// Полное удаление лида в campaigns: и в старых кампаниях (/leads/{leadId}), и в трекере
+    /// (/tracker/leads/{leadId}) — лиды во всех ботах, клики, инвайт-ссылки. Идемпотентен.
+    /// </summary>
+    Task DeleteLead(Guid tenantId, string leadId, CancellationToken ct);
 }
 
 /// <summary>Какой флоу кампании получает привязанный лид (выбирает оператор в UI).</summary>

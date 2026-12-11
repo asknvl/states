@@ -1,4 +1,4 @@
-version=2.3
+version=2.4
 
 # This file caches language service data to improve the performance of C# Dev Kit.
 # It is not intended for manual editing. It can safely be deleted and will be
@@ -386,16 +386,27 @@ Services/
 Swagger/
  DiscriminatorSchemaFilter.cs
  RemoveErrorBodiesOperationFilter.cs
-tests/MassActions/obj/Debug/net9.0/
- .NETCoreApp,Version=v9.0.AssemblyAttributes.cs
- MassActions.Regression.AssemblyInfo.cs
- MassActions.Regression.GlobalUsings.g.cs
 Utils/MacrosResolver.cs
 Program.cs
 
 [frameworkPacks]
 Microsoft.AspNetCore.App.Ref
 Microsoft.NETCore.App.Ref
+
+[frameworkAnalyzerReferences]
+interceptorsNamespaces=
+frameworkPacks=Microsoft.AspNetCore.App.Ref;Microsoft.NETCore.App.Ref
+Microsoft.AspNetCore.App.Ref/Microsoft.AspNetCore.App.Analyzers.dll
+Microsoft.AspNetCore.App.Ref/Microsoft.AspNetCore.App.CodeFixes.dll
+Microsoft.AspNetCore.App.Ref/Microsoft.AspNetCore.Components.Analyzers.dll
+Microsoft.AspNetCore.App.Ref/Microsoft.Extensions.Logging.Generators.dll
+Microsoft.AspNetCore.App.Ref/Microsoft.Extensions.Options.SourceGeneration.dll
+Microsoft.NETCore.App.Ref/Microsoft.Interop.ComInterfaceGenerator.dll
+Microsoft.NETCore.App.Ref/Microsoft.Interop.JavaScript.JSImportGenerator.dll
+Microsoft.NETCore.App.Ref/Microsoft.Interop.LibraryImportGenerator.dll
+Microsoft.NETCore.App.Ref/Microsoft.Interop.SourceGeneration.dll
+Microsoft.NETCore.App.Ref/System.Text.Json.SourceGeneration.dll
+Microsoft.NETCore.App.Ref/System.Text.RegularExpressions.Generator.dll
 
 [metadataReferences]
 <NUGET>/

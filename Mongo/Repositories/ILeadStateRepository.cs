@@ -105,6 +105,9 @@ public interface ILeadStateRepository
     Task<bool> AreAllActionsFinished(Guid leadStateId, Guid nodeId, CancellationToken ct);
     Task Delete(Guid leadStateId, CancellationToken ct);
 
+    /// <summary>Удаляет все состояния лида (во всех ботах). Повторный вызов безвреден.</summary>
+    Task DeleteByLeadId(Guid tenantId, string leadId, CancellationToken ct);
+
     /// <summary>
     /// Полный откат проактивной миграции: удаляет одну пачку (до limit) FunnelLeadState с
     /// MigrationFrom=Chatterfy по (tenantId, botId) вместе с их action/push-тасками и

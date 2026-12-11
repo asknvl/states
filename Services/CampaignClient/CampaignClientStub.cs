@@ -72,4 +72,9 @@ public class CampaignClientStub : ICampaignClient
     {
         throw new NotImplementedException();
     }
+
+    public Task DeleteLead(Guid tenantId, string leadId, CancellationToken ct)
+    {
+        throw new NotImplementedException();
+    }
 }

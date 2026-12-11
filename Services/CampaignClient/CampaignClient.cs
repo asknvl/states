@@ -216,4 +216,16 @@ public class CampaignClient(HttpClient http, ILogger<CampaignClient> logger) : I
         return await JsonSerializer.DeserializeAsync<BindLeadResultDto>(stream, JsonOptions, ct)
             ?? throw new InvalidOperationException("BindLead returned null");
     }
+
+    public async Task DeleteLead(Guid tenantId, string leadId, CancellationToken ct)
+    {
+        // Старые кампании и трекер хранят лидов раздельно — у каждого свой запрос.
+        foreach (var path in new[] { "/leads", "/tracker/leads" })
+        {
+            var url = $"{path}/{Uri.EscapeDataString(leadId)}?tenantId={tenantId}";
+
+            var response = await http.DeleteAsync(url, ct);
+            response.EnsureSuccessStatusCode();
+        }
+    }
 }

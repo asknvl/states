@@ -7,6 +7,7 @@ using states.Dtos.Leads;
 using states.Dtos.Nodes;
 using states.Mongo.Documents;
 using states.Mongo.Repositories;
+using states.Services.CampaignService;
 using states.Services.FunnelService.Application;
 using states.Services.FunnelService.Runtime;
 using states.Services.LeadService.Routing;
@@ -28,6 +29,7 @@ public class LeadProgressionService : ILeadProgressionService
     private readonly IFunnelRuntimeCache funnelCache;
     private readonly IEdgeRouter edgeRouter;
     private readonly ITGEngineClient tgEngineClient;
+    private readonly ICampaignClient campaignClient;
     private readonly ILogger<LeadProgressionService> logger;
 
     public LeadProgressionService(
@@ -38,8 +40,10 @@ public class LeadProgressionService : ILeadProgressionService
         IFunnelRuntimeCache funnelCache,
         IEdgeRouter edgeRouter,
         ITGEngineClient tgEngineClient,
+        ICampaignClient campaignClient,
         ILogger<LeadProgressionService> logger)
     {
+        this.campaignClient = campaignClient;
         this.leadStateRepository = leadStateRepository;
         this.actionTaskRepository = actionTaskRepository;
         this.pushTaskRepository = pushTaskRepository;
@@ -1354,6 +1358,31 @@ public class LeadProgressionService : ILeadProgressionService
             logger.LogInformation(
                 "Deleted {Count} event(s) of lead '{LeadId}' along with its last lead state",
                 deletedEvents, leadState.LeadId);
+    }
+
+    public async Task DeleteLead(Guid tenantId, string leadId, CancellationToken ct)
+    {
+        var leadStates = await leadStateRepository.GetLeadStatesByLeadId(tenantId, leadId, ct);
+        if (leadStates.Count == 0)
+            throw new KeyNotFoundException($"Lead '{leadId}' not found.");
+
+        // campaigns первым: после него новый /start человека заводит нового лида с новым leadId.
+        await campaignClient.DeleteLead(tenantId, leadId, ct);
+
+        // Свои данные удаляем последними: пока состояния на месте, упавший запрос можно повторить.
+        var chatIds = leadStates.Select(s => s.ChatId).Distinct().ToList();
+        foreach (var chatId in chatIds)
+            await tgEngineClient.DeleteChat(tenantId, chatId, ct);
+
+        foreach (var leadState in leadStates)
+            await CancelPendingTasks(leadState.Id, ct, includeMarkRead: true);
+
+        await leadStateRepository.DeleteByLeadId(tenantId, leadId, ct);
+        await leadEventsRepository.DeleteByLead(tenantId, leadId, ct);
+
+        logger.LogInformation(
+            "Lead '{LeadId}' deleted for tenant {TenantId}: {Count} lead state(s), chats [{ChatIds}]",
+            leadId, tenantId, leadStates.Count, string.Join(", ", chatIds));
     }
     #endregion
 

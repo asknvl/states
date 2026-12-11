@@ -1102,6 +1102,11 @@ public class LeadStateRepository : ILeadStateRepository
             throw new KeyNotFoundException($"Lead state '{leadStateId}' not found.");
     }
 
+    public async Task DeleteByLeadId(Guid tenantId, string leadId, CancellationToken ct)
+    {
+        await collection.DeleteManyAsync(x => x.TenantId == tenantId && x.LeadId == leadId, ct);
+    }
+
     public async Task<int> DeleteMigratedBatch(Guid tenantId, Guid botId, int limit, CancellationToken ct = default)
     {
         var filter = Builders<FunnelLeadState>.Filter.And(

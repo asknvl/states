@@ -9,6 +9,11 @@ public interface ILeadProgressionService
     Task TransitionToNextNode(Guid leadStateId, CancellationToken ct);
     Task CompleteNodeActions(Guid leadStateId, Guid nodeId, CancellationToken ct);
     Task ClearLeadStateByChat(Guid tenantId, Guid chatId);
+
+    // Полное удаление лида по leadId: лид в campaigns, его чаты в tgengine, затем все его
+    // состояния, их задачи и события лида. Повторный вызов после сбоя безопасен.
+    // KeyNotFoundException — лида нет.
+    Task DeleteLead(Guid tenantId, string leadId, CancellationToken ct);
     Task HandleIncomingSignal(Guid tenantId, Guid botId, Guid chatId, CancellationToken ct);
     Task SetLeadFunnelPosition(Guid tenantId, string leadId, Guid funnelId, Guid flowId, Guid nodeId, CancellationToken ct);
 

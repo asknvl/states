@@ -299,6 +299,18 @@ public class TGEngineClient : ITGEngineClient
         return await response.Content.ReadFromJsonAsync<ChatInfoDto>(ct);
     }
 
+    public async Task DeleteChat(Guid tenantId, Guid chatId, CancellationToken ct)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(requestTimeout);
+
+        var response = await http.DeleteAsync($"/chats/{chatId}?tenantId={tenantId}", cts.Token);
+
+        // 404 — чат уже удалён (повторный вызов удаления лида).
+        if (response.StatusCode != System.Net.HttpStatusCode.NotFound)
+            response.EnsureSuccessStatusCode();
+    }
+
     private async Task<HttpResponseMessage> PostAsync<TRequest>(
         string path,
         TRequest body,

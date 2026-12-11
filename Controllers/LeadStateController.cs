@@ -79,6 +79,22 @@ namespace states.Controllers
             return NoContent();
         }
 
+        // Полное удаление лида. Пока только для ручного вызова из Swagger: states синхронно
+        // удаляет лида в campaigns (лиды, клики), его чаты в tgengine, затем свои данные —
+        // состояния лида, их задачи и события.
+        [HttpDelete("{tenantId:guid}/leads/{leadId}")]
+        [SwaggerOperation(Summary = "Deletes the lead completely by leadId: campaigns data, tgengine chats, lead states")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> DeleteLead(
+            [FromRoute] Guid tenantId,
+            [FromRoute] string leadId,
+            CancellationToken ct)
+        {
+            await leadProgressionService.DeleteLead(tenantId, leadId, ct);
+            return NoContent();
+        }
+
         // Разовая обслуживающая операция: переотправляет депозитные события по всем лидам с
         // депозитами, чтобы заполнить lead_deposits в tgengine (значения уже есть в Mongo, но
         // до внедрения события не доезжали в Postgres). Идемпотентно — можно вызывать повторно.

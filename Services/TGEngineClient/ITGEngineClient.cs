@@ -119,4 +119,10 @@ public interface ITGEngineClient
     /// исполнением).
     /// </summary>
     Task<ChatInfoDto?> GetChatInfo(Guid chatId, CancellationToken ct);
+
+    /// <summary>
+    /// Удаляет чат в tgengine (чат, сообщения, подписки). Чата уже нет — не ошибка: удаление
+    /// лида можно повторять.
+    /// </summary>
+    Task DeleteChat(Guid tenantId, Guid chatId, CancellationToken ct);
 }
